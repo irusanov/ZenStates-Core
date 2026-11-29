@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Management;
 using System.Text;
 
 namespace ZenStates.Core.Hardware
@@ -83,10 +82,10 @@ namespace ZenStates.Core.Hardware
         private readonly Sensor[] _sensors;
         private readonly AsusSensorInfo[] _info;
         private readonly AsusSensorSource[] _sources;
-        private ManagementObject _instance;
+        private IWmiInstance _instance;
         private bool _disposed;
 
-        private AsusWmiHardware(ManagementObject instance, uint version, List<AsusSensorInfo> info)
+        private AsusWmiHardware(IWmiInstance instance, uint version, List<AsusSensorInfo> info)
         {
             _instance = instance;
             Version = version;
@@ -110,16 +109,12 @@ namespace ZenStates.Core.Hardware
         /// </summary>
         public static AsusWmiHardware TryCreate()
         {
-            ManagementObject instance = null;
+            IWmiInstance instance = null;
             try
             {
-                WMI.Connect(Scope);
-
-                string instanceName = WMI.GetInstanceName(Scope, ClassName);
-                if (string.IsNullOrEmpty(instanceName))
+                instance = WmiClient.Open(Scope, ClassName);
+                if (instance == null)
                     return null;
-
-                instance = new ManagementObject(Scope, $"{ClassName}.InstanceName='{instanceName}'", null);
 
                 TryInvoke(instance, "sensor_get_version", null, 0, out uint version);
                 if (!TryInvoke(instance, "sensor_get_number", null, 0, out uint count) || count == 0)
@@ -412,27 +407,32 @@ namespace ZenStates.Core.Hardware
             }
         }
 
-        private static AsusSensorInfo ReadSensorInfo(ManagementObject instance, byte index)
+        private static AsusSensorInfo ReadSensorInfo(IWmiInstance instance, byte index)
         {
             try
             {
-                using (ManagementBaseObject res = WMI.InvokeMethod(instance, "sensor_get_info", "Index", index))
+                using (IWmiOutput res = instance.Invoke("sensor_get_info", "Index", index))
                 {
                     if (res == null)
                         return null;
 
-                    string name = res["Name"] as string;
-                    if (string.IsNullOrEmpty(name))
+                    string name = res.GetString("Name");
+                    uint dataType, location, source, type;
+                    if (string.IsNullOrEmpty(name)
+                        || !res.TryGetUInt32("Data_Type", out dataType)
+                        || !res.TryGetUInt32("Location", out location)
+                        || !res.TryGetUInt32("Source", out source)
+                        || !res.TryGetUInt32("Type", out type))
                         return null;
 
                     return new AsusSensorInfo
                     {
                         Index = index,
                         Name = name.Trim(),
-                        DataType = (AsusSensorDataType)Convert.ToUInt32(res["Data_Type"], CultureInfo.InvariantCulture),
-                        Location = (AsusSensorLocation)Convert.ToUInt32(res["Location"], CultureInfo.InvariantCulture),
-                        Source = (AsusSensorSource)Convert.ToUInt32(res["Source"], CultureInfo.InvariantCulture),
-                        Type = (AsusSensorType)Convert.ToUInt32(res["Type"], CultureInfo.InvariantCulture),
+                        DataType = (AsusSensorDataType)dataType,
+                        Location = (AsusSensorLocation)location,
+                        Source = (AsusSensorSource)source,
+                        Type = (AsusSensorType)type,
                     };
                 }
             }
@@ -443,7 +443,7 @@ namespace ZenStates.Core.Hardware
             }
         }
 
-        private static bool TryInvoke(ManagementObject instance, string method, string inParamName, uint arg, out uint data)
+        private static bool TryInvoke(IWmiInstance instance, string method, string inParamName, uint arg, out uint data)
         {
             data = 0;
             if (instance == null)
@@ -451,13 +451,9 @@ namespace ZenStates.Core.Hardware
 
             try
             {
-                using (ManagementBaseObject res = WMI.InvokeMethod(instance, method, inParamName, arg))
+                using (IWmiOutput res = instance.Invoke(method, inParamName, arg))
                 {
-                    if (res == null)
-                        return false;
-
-                    data = Convert.ToUInt32(res["Data"], CultureInfo.InvariantCulture);
-                    return true;
+                    return res != null && res.TryGetUInt32("Data", out data);
                 }
             }
             catch (Exception ex)

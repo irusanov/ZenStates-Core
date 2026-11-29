@@ -2,7 +2,6 @@ using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Management;
 using System.Text;
 using ZenStates.Core.Common;
 using ZenStates.Core.Dictionaries;
@@ -582,51 +581,13 @@ namespace ZenStates.Core.Hardware.Aod
         {
             Dictionary<string, uint> dict = new Dictionary<string, uint>();
 
-#if NET8_0_OR_GREATER
-            if (!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeCompiled)
-            {
-                Debug.WriteLine("Native AOT detected. Skipping WMI.");
-                return dict;
-            }
-#endif
-            if (IsNativeAotFallback())
-            {
-                return dict;
-            }
-
-            return GetWmiFunctionsImpl(dict);
-
-        }
-
-        private static bool IsNativeAotFallback()
-        {
             try
             {
-                return string.IsNullOrEmpty(typeof(object).Assembly.Location);
-            }
-            catch
-            {
-                return true;
-            }
-        }
-
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        private static Dictionary<string, uint> GetWmiFunctionsImpl(Dictionary<string, uint> dict)
-        {
-            try
-            {
-                string wmiAMDACPI = "AMD_ACPI";
-                string wmiScope = "root\\wmi";
-
-                string instanceName = WMI.GetInstanceName(wmiScope, wmiAMDACPI);
-
-                if (String.IsNullOrEmpty(instanceName))
-                    return dict;
-
-                using (ManagementObject classInstance = new ManagementObject(wmiScope,
-                    $"{wmiAMDACPI}.InstanceName='{instanceName}'",
-                    null))
+                using (IWmiInstance classInstance = WmiClient.Open("root\\wmi", "AMD_ACPI"))
                 {
+                    if (classInstance == null)
+                        return dict;
+
                     // Get function names with their IDs
                     string[] functionObjects = { "GetObjectID", "GetObjectID2" };
 
@@ -634,25 +595,25 @@ namespace ZenStates.Core.Hardware.Aod
                     {
                         try
                         {
-                            using (ManagementBaseObject outParams = WMI.InvokeMethod(classInstance, functionObject, null, 0))
-                            using (ManagementBaseObject pack = (ManagementBaseObject)outParams?.Properties["pack"].Value)
+                            using (IWmiOutput outParams = classInstance.Invoke(functionObject))
+                            using (IWmiOutput pack = outParams != null ? outParams.GetObject("pack") : null)
                             {
-                                if (pack != null)
+                                if (pack == null)
+                                    continue;
+
+                                uint[] ID = pack.GetUInt32Array("ID");
+                                string[] IDString = pack.GetStringArray("IDString");
+                                uint Length;
+
+                                if (ID == null || IDString == null || !pack.TryGetUInt32("Length", out Length))
+                                    continue;
+
+                                for (var i = 0; i < Length && i < ID.Length && i < IDString.Length; ++i)
                                 {
-                                    var ID = (uint[])pack.GetPropertyValue("ID");
-                                    var IDString = (string[])pack.GetPropertyValue("IDString");
-                                    var Length = (byte)pack.GetPropertyValue("Length");
+                                    if (string.IsNullOrEmpty(IDString[i]))
+                                        break;
 
-                                    if (ID == null || IDString == null)
-                                        continue;
-
-                                    for (var i = 0; i < Length && i < ID.Length && i < IDString.Length; ++i)
-                                    {
-                                        if (string.IsNullOrEmpty(IDString[i]))
-                                            break;
-
-                                        dict[IDString[i]] = ID[i];
-                                    }
+                                    dict[IDString[i]] = ID[i];
                                 }
                             }
                         }

@@ -38,6 +38,8 @@
 </PropertyGroup>
 <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
 	<!-- Native AOT: enables AOT compilation and compatibility analysis -->
+	<!-- Direct WMI COM calls (Hardware/AsusWmiNative.cs) use function pointers -->
+	<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 	<PublishAot>true</PublishAot>
 	<IsAotCompatible>true</IsAotCompatible>
 	<!-- Trim unused code on publish -->
@@ -96,11 +98,14 @@
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
   </ItemGroup>
-  <ItemGroup Condition="'$(TargetFramework)' != 'net20'">
+  <!-- net8.0 talks to WMI directly (Hardware/WmiNativeBackend.cs), without System.Management -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
     <PackageReference Include="System.Management" Version="6.0.0">
     </PackageReference>
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="6.0.0">
     </PackageReference>
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != 'net20'">
     <PackageReference Include="System.IO.FileSystem.AccessControl" Version="5.0.0" />
     <PackageReference Include="System.Threading.AccessControl" Version="6.0.0" />
   </ItemGroup>

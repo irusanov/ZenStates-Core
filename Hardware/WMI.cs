@@ -1,3 +1,5 @@
+#if !NET8_0_OR_GREATER
+// System.Management based; net8.0 uses WmiClient (direct WMI COM calls), which is Native AOT compatible.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -241,3 +243,4 @@ namespace ZenStates.Core.Hardware
         }
     }
 }
+#endif
