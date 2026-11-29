@@ -9,7 +9,7 @@ namespace ZenStates.Core.Hardware.MutexLock
         {
             _acquired = Mutexes.WaitPciBus(timeoutMs);
             if (!_acquired)
-                throw new TimeoutException($"Timed out waiting for PciBus lock after {timeoutMs} ms.");
+                throw new CoreException(CoreStatus.PciBusTimeout, $"Timed out waiting for PciBus lock after {timeoutMs} ms.", timeoutMs);
         }
 
         public void Dispose()

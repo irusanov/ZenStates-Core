@@ -346,9 +346,9 @@ namespace ZenStates.Core.Hardware.DRAM.DDR4.Spd
             {
                 Dictionary<byte, Ddr4SpdInfo> all = ReadAll();
                 if (!all.TryGetValue(addr7, out Ddr4SpdInfo info) || info == null)
-                    throw new InvalidOperationException(string.Format("Could not read SPD from DIMM at address 0x{0:X2}.", addr7));
+                    throw new CoreException(CoreStatus.SpdReadFailed, string.Format("Could not read SPD from DIMM at address 0x{0:X2}.", addr7), addr7);
                 if (info.IsPartial)
-                    throw new InvalidOperationException(string.Format("Could not read the whole SPD of DIMM at address 0x{0:X2}.", addr7));
+                    throw new CoreException(CoreStatus.SpdReadIncomplete, string.Format("Could not read the whole SPD of DIMM at address 0x{0:X2}.", addr7), addr7);
 
                 string dir = System.IO.Path.GetDirectoryName(filePath);
                 if (!string.IsNullOrEmpty(dir) && !System.IO.Directory.Exists(dir))

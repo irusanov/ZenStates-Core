@@ -105,6 +105,20 @@ namespace ZenStates.Core.Hardware.Apob
 
         /// <summary>Why the blob could not be (fully) parsed, or null.</summary>
         public string Error { get; internal set; }
+
+        /// <summary>The reason in <see cref="Error"/> as a status, <see cref="CoreStatus.None"/> when there is none.</summary>
+        public CoreStatus ErrorStatus { get; internal set; }
+
+        /// <summary>The values that go with <see cref="ErrorStatus"/> (see <see cref="CoreStatus"/>); never null.</summary>
+        public object[] ErrorArgs { get; internal set; } = new object[0];
+
+        /// <summary>Sets <see cref="Error"/>, <see cref="ErrorStatus"/> and <see cref="ErrorArgs"/> together.</summary>
+        internal void SetError(CoreStatus status, string error, params object[] args)
+        {
+            Error = error;
+            ErrorStatus = status;
+            ErrorArgs = args ?? new object[0];
+        }
     }
 
     /// <summary>
@@ -190,7 +204,9 @@ namespace ZenStates.Core.Hardware.Apob
 
                 if (size < MIN_HEADER_SIZE || size > entry.Size || size > MAX_APCB_SIZE)
                 {
-                    blob.Error = string.Format(CultureInfo.InvariantCulture, "APCB size 0x{0:X} does not fit its slot of 0x{1:X}", size, entry.Size);
+                    blob.SetError(CoreStatus.ApcbSizeMismatch,
+                        string.Format(CultureInfo.InvariantCulture, "APCB size 0x{0:X} does not fit its slot of 0x{1:X}", size, entry.Size),
+                        size, entry.Size);
                     continue;
                 }
 
@@ -215,7 +231,7 @@ namespace ZenStates.Core.Hardware.Apob
 
                 if (data == null)
                 {
-                    blob.Error = "flash read failed";
+                    blob.SetError(CoreStatus.ApcbFlashReadFailed, "flash read failed");
                     continue;
                 }
 
@@ -231,7 +247,7 @@ namespace ZenStates.Core.Hardware.Apob
         {
             if (data == null || size < MIN_HEADER_SIZE || size > data.Length || ReadUInt32(data, 0) != APCB_SIGNATURE)
             {
-                blob.Error = "not an APCB";
+                blob.SetError(CoreStatus.ApcbInvalidSignature, "not an APCB");
                 return;
             }
 
@@ -242,14 +258,15 @@ namespace ZenStates.Core.Hardware.Apob
 
             if (blob.Version != APCB_VERSION_3)
             {
-                blob.Error = string.Format(CultureInfo.InvariantCulture, "APCB version 0x{0:X} is not decoded", blob.Version);
+                blob.SetError(CoreStatus.ApcbVersionUnsupported,
+                    string.Format(CultureInfo.InvariantCulture, "APCB version 0x{0:X} is not decoded", blob.Version), blob.Version);
                 return;
             }
 
             int headerSize = ReadUInt16(data, 4);
             if (headerSize < MIN_HEADER_SIZE || headerSize > size)
             {
-                blob.Error = "invalid header size";
+                blob.SetError(CoreStatus.ApcbHeaderSizeInvalid, "invalid header size");
                 return;
             }
 
@@ -264,7 +281,8 @@ namespace ZenStates.Core.Hardware.Apob
 
                 if (groupHeaderSize < GROUP_HEADER_SIZE || groupSize < (uint)groupHeaderSize || pos + (long)groupSize > size)
                 {
-                    blob.Error = string.Format(CultureInfo.InvariantCulture, "invalid group header at +0x{0:X}", pos);
+                    blob.SetError(CoreStatus.ApcbGroupHeaderInvalid,
+                        string.Format(CultureInfo.InvariantCulture, "invalid group header at +0x{0:X}", pos), pos);
                     return;
                 }
 
@@ -284,7 +302,8 @@ namespace ZenStates.Core.Hardware.Apob
 
                     if (typeSize < TYPE_HEADER_SIZE || tpos + typeSize > end)
                     {
-                        blob.Error = string.Format(CultureInfo.InvariantCulture, "invalid type header at +0x{0:X}", tpos);
+                        blob.SetError(CoreStatus.ApcbTypeHeaderInvalid,
+                            string.Format(CultureInfo.InvariantCulture, "invalid type header at +0x{0:X}", tpos), tpos);
                         break;
                     }
 

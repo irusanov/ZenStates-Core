@@ -249,12 +249,12 @@ namespace ZenStates.Core.Hardware
         {
             byte[] bytes = io.ReadMemory(new IntPtr(RSDP_REGION_BASE_ADDRESS), RSDP_REGION_LENGTH);
             if (bytes == null)
-                throw new SystemException("ACPI: Could not read the RSDP region");
+                throw new CoreException(CoreStatus.AcpiRsdpReadFailed, "ACPI: Could not read the RSDP region");
 
             int rsdpOffset = Utils.FindSequence(bytes, 0, ByteSignatureUL(TableSignature.RSDP));
 
             if (rsdpOffset < 0)
-                throw new SystemException("ACPI: Could not find RSDP signature");
+                throw new CoreException(CoreStatus.AcpiRsdpNotFound, "ACPI: Could not find RSDP signature");
 #if NET20
             var size = Marshal.SizeOf(typeof(RSDP));
 #else
@@ -262,10 +262,10 @@ namespace ZenStates.Core.Hardware
 #endif
 
             if (rsdpOffset + size > bytes.Length)
-                throw new SystemException("ACPI: RSDP is cut off at the end of the region");
+                throw new CoreException(CoreStatus.AcpiRsdpTruncated, "ACPI: RSDP is cut off at the end of the region");
 
             if (!VerifyChecksum(bytes, rsdpOffset, 20))
-                throw new SystemException("ACPI: RSDP checksum validation failed");
+                throw new CoreException(CoreStatus.AcpiRsdpChecksumFailed, "ACPI: RSDP checksum validation failed");
 
             // Taken from the region already read, so the structure is the one the checksum was verified on
             byte[] rawRsdp = new byte[size];

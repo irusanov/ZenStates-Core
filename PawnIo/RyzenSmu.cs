@@ -150,7 +150,7 @@ namespace ZenStates.Core.PawnIo
                 {
                     ResolvePmTable(out _pmTableVersion, out _dramBaseAddress, DEFAULT_LOCK_TIMEOUT_MS);
                 }
-                catch (TimeoutException ex)
+                catch (Exception ex) when (CoreException.IsTimeoutException(ex))
                 {
                     _pmTableResolvePending = true;
                     _isSupported = false;
@@ -254,7 +254,7 @@ namespace ZenStates.Core.PawnIo
                     _pmTableResolvePending = false;
                     return true;
                 }
-                catch (TimeoutException ex)
+                catch (Exception ex) when (CoreException.IsTimeoutException(ex))
                 {
                     // Still contended; stay pending and let a later refresh try again.
                     Debug.WriteLine("RyzenSmu: PM table resolution still pending: " + ex.Message);
@@ -510,8 +510,8 @@ namespace ZenStates.Core.PawnIo
                 long[] result = new long[2];
                 int hr = _pawnIo.ExecuteHr(IOCTL_RESOLVE_PM_TABLE, new long[0], 0, result, 2, out uint returnSize);
                 if (hr != 0 || returnSize == 0)
-                    throw new InvalidOperationException(
-                        $"The PM table could not be resolved (0x{hr:X8}, {returnSize} value(s) returned).");
+                    throw new CoreException(CoreStatus.PmTableResolveFailed,
+                        $"The PM table could not be resolved (0x{hr:X8}, {returnSize} value(s) returned).", hr, returnSize);
 
                 version = unchecked((uint)(result[0] & 0xffffffff));
                 baseAddress = result[1];
@@ -533,7 +533,7 @@ namespace ZenStates.Core.PawnIo
         /// Asks the SMU to transfer the PM table to DRAM. Only this step talks to the SMU mailbox,
         /// so only this step holds the PCI bus lock; reading the table back is a plain read of the
         /// mapped DRAM buffer (ioctl_read_pm_table) and needs no lock.
-        /// Throws <see cref="TimeoutException"/> if the lock cannot be taken in time.
+        /// Throws a <see cref="CoreException"/> with <see cref="CoreStatus.PciBusTimeout"/> if the lock cannot be taken in time.
         /// </summary>
         /// <returns>
         /// True when the module reported the transfer as done. False when it failed (SMU busy or rejected, module not
@@ -566,8 +566,8 @@ namespace ZenStates.Core.PawnIo
         /// <param name="transferred">
         /// False when the SMU did not confirm the transfer: the data read is then whatever was transferred last.
         /// </param>
-        /// <exception cref="TimeoutException">The PCI bus lock could not be taken.</exception>
-        /// <exception cref="InvalidOperationException">The table could not be read.</exception>
+        /// <exception cref="CoreException">The PCI bus lock could not be taken (<see cref="CoreStatus.PciBusTimeout"/>), or the
+        /// table could not be read (<see cref="CoreStatus.PmTableReadFailed"/>).</exception>
         private long[] UpdateAndReadPmTableRaw(int longs, out bool transferred)
         {
             ThrowIfDisposed();
@@ -583,7 +583,7 @@ namespace ZenStates.Core.PawnIo
                 long[] raw = new long[longs];
                 int hr = _pawnIo.ExecuteHr(IOCTL_READ_PM_TABLE, new long[0], 0, raw, (uint)longs, out uint returnSize);
                 if (hr != 0)
-                    throw new InvalidOperationException($"The PM table could not be read (0x{hr:X8}).");
+                    throw new CoreException(CoreStatus.PmTableReadFailed, $"The PM table could not be read (0x{hr:X8}).", hr);
 
                 return raw;
             }

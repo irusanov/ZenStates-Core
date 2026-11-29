@@ -9,7 +9,7 @@ namespace ZenStates.Core.Hardware.MutexLock
         {
             _acquired = Mutexes.WaitSmbus(timeoutMs);
             if (!_acquired)
-                throw new TimeoutException($"Timed out waiting for SMBus lock after {timeoutMs} ms.");
+                throw new CoreException(CoreStatus.SmbusTimeout, $"Timed out waiting for SMBus lock after {timeoutMs} ms.", timeoutMs);
         }
 
         public void Dispose()

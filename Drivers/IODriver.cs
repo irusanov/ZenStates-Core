@@ -57,7 +57,7 @@ namespace ZenStates.Core.Drivers
             }
             catch (Exception ex)
             {
-                throw new Exception("Error initializing IO module.", ex);
+                throw new CoreException(CoreStatus.IoModuleInitFailed, "Error initializing IO module.", ex);
             }
         }
 
@@ -97,7 +97,7 @@ namespace ZenStates.Core.Drivers
                 int lasterror = Marshal.GetLastWin32Error();
                 Win32Exception innerEx = new Win32Exception(lasterror);
                 innerEx.Data.Add("LastWin32Error", lasterror);
-                throw new Exception("Can't load DLL " + filename, innerEx);
+                throw new CoreException(CoreStatus.DllLoadFailed, "Can't load DLL " + filename, innerEx, filename);
             }
             return dll;
         }

@@ -119,6 +119,20 @@ namespace ZenStates.Core.Hardware.Apob
         /// <summary>Human-readable reason why APOB initialisation failed, or <c>null</c> on success.</summary>
         public string ErrorReason { get; private set; }
 
+        /// <summary>The reason in <see cref="ErrorReason"/> as a status, <see cref="CoreStatus.None"/> on success.</summary>
+        public CoreStatus ErrorStatus { get; private set; }
+
+        /// <summary>The values that go with <see cref="ErrorStatus"/> (see <see cref="CoreStatus"/>); never null.</summary>
+        public object[] ErrorArgs { get; private set; } = new object[0];
+
+        /// <summary>Sets <see cref="ErrorReason"/>, <see cref="ErrorStatus"/> and <see cref="ErrorArgs"/> together.</summary>
+        private void SetError(CoreStatus status, string reason, params object[] args)
+        {
+            ErrorReason = reason;
+            ErrorStatus = status;
+            ErrorArgs = args ?? new object[0];
+        }
+
         /// <summary>
         /// The driver that read the table and how it located it (address source, EFS), for the debug report;
         /// null when it is not known.
@@ -313,9 +327,12 @@ namespace ZenStates.Core.Hardware.Apob
 
             if (driver == null || !driver.IsAvailable)
             {
-                ErrorReason = driver == null
-                    ? "No APOB driver is available: neither the PawnIO AMDAPOB module nor the I/O driver could be loaded."
-                    : string.Format("The {0} APOB driver is not available.", driver.Name);
+                if (driver == null)
+                    SetError(CoreStatus.ApobNoDriver,
+                        "No APOB driver is available: neither the PawnIO AMDAPOB module nor the I/O driver could be loaded.");
+                else
+                    SetError(CoreStatus.ApobDriverUnavailable,
+                        string.Format("The {0} APOB driver is not available.", driver.Name), driver.Name);
                 Debug.WriteLine(ErrorReason);
                 return;
             }
@@ -326,21 +343,25 @@ namespace ZenStates.Core.Hardware.Apob
             ApobLocation location = driver.Locate();
             if (location == null || location.Address == 0)
             {
-                ErrorReason = string.Format("The APOB table was not found through the {0} driver.", driver.Name);
+                SetError(CoreStatus.ApobNotFound,
+                    string.Format("The APOB table was not found through the {0} driver.", driver.Name), driver.Name);
                 return;
             }
 
             byte[] table = driver.Read(location);
             if (table == null)
             {
-                ErrorReason = string.Format("Failed to read the APOB table ({0} bytes) at address 0x{1:X8} through the {2} driver.",
+                SetError(CoreStatus.ApobReadFailed,
+                    string.Format("Failed to read the APOB table ({0} bytes) at address 0x{1:X8} through the {2} driver.",
+                        location.TableSize, location.Address, driver.Name),
                     location.TableSize, location.Address, driver.Name);
                 return;
             }
 
             if (!TryParseHeader(table, location.HeaderSize, out ApobHeader header) || header.TableSize != location.TableSize)
             {
-                ErrorReason = string.Format("Failed to parse the APOB header at address 0x{0:X8}.", location.Address);
+                SetError(CoreStatus.ApobHeaderInvalid,
+                    string.Format("Failed to parse the APOB header at address 0x{0:X8}.", location.Address), location.Address);
                 return;
             }
 
@@ -400,14 +421,14 @@ namespace ZenStates.Core.Hardware.Apob
 
             if (rawTable.Length < 16 || Utils.ReadUInt32(rawTable, 0) != APOB_SIGNATURE)
             {
-                apob.ErrorReason = "The raw table does not start with the APOB signature.";
+                apob.SetError(CoreStatus.ApobRawSignatureMissing, "The raw table does not start with the APOB signature.");
                 return apob;
             }
 
             ApobHeader header = Utils.ByteArrayToStructure<ApobHeader>(rawTable);
             if (header.HeaderSize == 0 || header.HeaderSize > rawTable.Length)
             {
-                apob.ErrorReason = "The raw table has an invalid header size.";
+                apob.SetError(CoreStatus.ApobRawHeaderSizeInvalid, "The raw table has an invalid header size.");
                 return apob;
             }
 
@@ -433,7 +454,7 @@ namespace ZenStates.Core.Hardware.Apob
 
             if (Entries.Count == 0)
             {
-                ErrorReason = "No valid entries found in the APOB table.";
+                SetError(CoreStatus.ApobNoEntries, "No valid entries found in the APOB table.");
                 return;
             }
 
@@ -443,7 +464,9 @@ namespace ZenStates.Core.Hardware.Apob
             // Abort if profile is not defined for this CPU family
             if (_profile == null)
             {
-                ErrorReason = string.Format("Unsupported CPU family ({0}) for APOB parsing; refusing to guess an offset layout.", _cpuInfo.family);
+                SetError(CoreStatus.ApobUnsupportedFamily,
+                    string.Format("Unsupported CPU family ({0}) for APOB parsing; refusing to guess an offset layout.", _cpuInfo.family),
+                    _cpuInfo.family);
                 Debug.WriteLine(ErrorReason);
                 return;
             }
@@ -451,7 +474,7 @@ namespace ZenStates.Core.Hardware.Apob
             // DDR4 tables have no system configuration info entry, their profiles have no main layout
             if (!hasMainConfig && _profile.MainLayout != null)
             {
-                ErrorReason = "Failed to locate or validate the primary APOB config block.";
+                SetError(CoreStatus.ApobMainConfigMissing, "Failed to locate or validate the primary APOB config block.");
                 return;
             }
 
@@ -1255,7 +1278,7 @@ namespace ZenStates.Core.Hardware.Apob
             bool hasExtendedData = rawExtendedDataBytes != null && rawExtendedDataBytes.Length > 0;
             if (!hasData && !hasExtendedData)
             {
-                apob.ErrorReason = "Could not locate an APOB 'Raw Data' section in the supplied debug report.";
+                apob.SetError(CoreStatus.ApobReportRawDataMissing, "Could not locate an APOB 'Raw Data' section in the supplied debug report.");
                 return apob;
             }
 
@@ -1278,7 +1301,7 @@ namespace ZenStates.Core.Hardware.Apob
             uint? declaredExtendedDataOffset = ParseHexValue(text, "-- Ext. Data Offset:");
             if (!declaredExtendedDataOffset.HasValue && defaultExtendedDataOffset > uint.MaxValue)
             {
-                apob.ErrorReason = "The APOB data offsets exceed the supported range.";
+                apob.SetError(CoreStatus.ApobReportOffsetsOutOfRange, "The APOB data offsets exceed the supported range.");
                 return apob;
             }
             uint extendedDataOffset = declaredExtendedDataOffset ?? (uint)defaultExtendedDataOffset;
@@ -1294,7 +1317,7 @@ namespace ZenStates.Core.Hardware.Apob
 
             if (tableLength > int.MaxValue)
             {
-                apob.ErrorReason = "The APOB data offsets and sizes exceed the supported buffer length.";
+                apob.SetError(CoreStatus.ApobReportBufferTooLarge, "The APOB data offsets and sizes exceed the supported buffer length.");
                 return apob;
             }
 

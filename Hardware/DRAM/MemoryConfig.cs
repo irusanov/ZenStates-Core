@@ -165,7 +165,7 @@ namespace ZenStates.Core.Hardware.DRAM
 
             if (!Mutexes.WaitPciBus(5000))
             {
-                throw new TimeoutException("MemoryConfig: Timeout waiting for PCI bus mutex.");
+                throw new CoreException(CoreStatus.PciBusTimeout, "MemoryConfig: Timeout waiting for PCI bus mutex.", 5000);
             }
 
             //var offset = Modules.Count > 0 ? Modules[0].DctOffset : 0;
@@ -553,7 +553,7 @@ namespace ZenStates.Core.Hardware.DRAM
         {
             if (!Mutexes.WaitPciBus(5000))
             {
-                throw new TimeoutException("ReadTimings: Timeout waiting for PCI bus mutex.");
+                throw new CoreException(CoreStatus.PciBusTimeout, "ReadTimings: Timeout waiting for PCI bus mutex.", 5000);
             }
 
             try
