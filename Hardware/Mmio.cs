@@ -85,8 +85,40 @@ namespace ZenStates.Core.Hardware
         /// <summary>Reads the 32-bit free running ACPI timer through the FCH MMIO window.</summary>
         public bool TryReadAcpiPmTimer(out uint value) => ReadRegister(ACPI_PM_TIMER, out value);
 
+        /// <summary>
+        /// The MMIO section of the debug report when there is no <see cref="Mmio"/> to read it from, which is the case
+        /// without the InpOut driver. Says why instead of leaving the section out or failing.
+        /// </summary>
+        public static string GetUnavailableReport()
+        {
+            string reason;
+            if (IODriver.Instance != null)
+            {
+                reason = "MMIO access was not initialized";
+            }
+            else
+            {
+                try
+                {
+                    reason = IODriverDiagnostics.Diagnose().Headline;
+                }
+                catch (Exception ex)
+                {
+                    reason = "reason unknown: " + ex.Message;
+                }
+            }
+
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine(ReportBuilder.Heading("MMIO"));
+            sb.AppendLine("MMIO: skipped, InpOut driver not available (" + reason + ")");
+            return sb.ToString();
+        }
+
         public string GetReport()
         {
+            if (io == null)
+                return GetUnavailableReport();
+
             StringBuilder sb = new StringBuilder();
 
             sb.AppendLine(ReportBuilder.Heading("MMIO"));
