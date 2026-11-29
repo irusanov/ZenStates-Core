@@ -876,6 +876,8 @@ namespace ZenStates.Core
                 RecordError(errors, ex, "SystemInfo");
             }
 
+#if !NATIVE_AOT
+            // The ASUS WMI sensors use System.Management, which Native AOT can't run
             if (systemInfo != null && Options.Wmi.Enabled != false)
             {
                 ReportProgress("ASUS WMI");
@@ -888,6 +890,7 @@ namespace ZenStates.Core
                     RecordError(errors, ex, "ASUS WMI");
                 }
             }
+#endif
 
             ReportProgress("Power table");
             try
