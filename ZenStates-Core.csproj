@@ -38,8 +38,6 @@
 </PropertyGroup>
 <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
 	<!-- Native AOT: enables AOT compilation and compatibility analysis -->
-	<!-- Direct WMI COM calls (Hardware/AsusWmiNative.cs) use function pointers -->
-	<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 	<PublishAot>true</PublishAot>
 	<IsAotCompatible>true</IsAotCompatible>
 	<!-- Trim unused code on publish -->

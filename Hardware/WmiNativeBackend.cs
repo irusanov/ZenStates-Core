@@ -8,13 +8,15 @@ using System.Threading;
 namespace ZenStates.Core.Hardware
 {
     /// <summary>
-    /// The WMI COM interfaces (wbemcli.h) called through raw vtable pointers: no System.Management, no
-    /// runtime COM marshalling and no reflection, so it works in a Native AOT build. WMI objects are
-    /// only used from the multithreaded apartment: a caller on an STA thread (the WPF UI thread) is
-    /// handed over to one background MTA thread, because an object created in an STA can't be used
-    /// from another thread.
+    /// The WMI COM interfaces (wbemcli.h) called through their vtables: no System.Management, no
+    /// reflection, no unsafe code, and no runtime-generated marshalling, so it works in a Native AOT build.
+    /// The vtable slots are read with Marshal.ReadIntPtr and turned into delegates of known, concrete
+    /// types with Marshal.GetDelegateForFunctionPointer&lt;T&gt; (the AOT compiler generates those stubs
+    /// ahead of time; the generic wrapper-free call sites below are deliberate). WMI objects are only
+    /// used from the multithreaded apartment: a caller on an STA thread (the WPF UI thread) is handed
+    /// over to one background MTA thread, because an object created in an STA can't be used from another thread.
     /// </summary>
-    internal static unsafe class NativeWmi
+    internal static class NativeWmi
     {
         public const int VT_I2 = 2;
         public const int VT_I4 = 3;
@@ -43,6 +45,19 @@ namespace ZenStates.Core.Hardware
             [FieldOffset(8)] public long Data;
         }
 
+        // COM vtable entries. Strings are passed as pointers (BSTR or LPCWSTR) so nothing needs string marshalling.
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate uint ReleaseFn(IntPtr self);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int QueryInterfaceFn(IntPtr self, ref Guid iid, out IntPtr result);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int ConnectServerFn(IntPtr self, IntPtr resource, IntPtr user, IntPtr password, IntPtr locale, int securityFlags, IntPtr authority, IntPtr context, out IntPtr services);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int ExecQueryFn(IntPtr self, IntPtr language, IntPtr query, int flags, IntPtr context, out IntPtr enumerator);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int NextFn(IntPtr self, int timeout, uint count, out IntPtr obj, out uint returned);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int GetObjectFn(IntPtr self, IntPtr path, int flags, IntPtr context, out IntPtr obj, IntPtr callResult);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int GetFn(IntPtr self, IntPtr name, int flags, ref Variant value, out int cimType, IntPtr flavor);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int PutFn(IntPtr self, IntPtr name, int flags, ref Variant value, int cimType);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int SpawnInstanceFn(IntPtr self, int flags, out IntPtr instance);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int GetMethodFn(IntPtr self, IntPtr name, int flags, out IntPtr inSignature, out IntPtr outSignature);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int ExecMethodFn(IntPtr self, IntPtr path, IntPtr method, int flags, IntPtr context, IntPtr inParams, out IntPtr outParams, IntPtr callResult);
+
         [DllImport("ole32.dll")]
         private static extern int CoInitializeEx(IntPtr reserved, uint coInit);
 
@@ -51,14 +66,14 @@ namespace ZenStates.Core.Hardware
             uint authnLevel, uint impLevel, IntPtr authList, uint capabilities, IntPtr reserved3);
 
         [DllImport("ole32.dll")]
-        private static extern int CoCreateInstance(Guid* rclsid, IntPtr pUnkOuter, uint clsContext, Guid* riid, IntPtr* ppv);
+        private static extern int CoCreateInstance(ref Guid rclsid, IntPtr pUnkOuter, uint clsContext, ref Guid riid, out IntPtr ppv);
 
         [DllImport("ole32.dll")]
         private static extern int CoSetProxyBlanket(IntPtr proxy, uint authnSvc, uint authzSvc, IntPtr serverPrincName,
             uint authnLevel, uint impLevel, IntPtr authInfo, uint capabilities);
 
         [DllImport("oleaut32.dll")]
-        private static extern int VariantClear(Variant* variant);
+        private static extern int VariantClear(ref Variant variant);
 
         [DllImport("oleaut32.dll")]
         private static extern IntPtr SafeArrayCreateVector(ushort vt, int lowerBound, uint elements);
@@ -67,30 +82,31 @@ namespace ZenStates.Core.Hardware
         private static extern int SafeArrayDestroy(IntPtr psa);
 
         [DllImport("oleaut32.dll")]
-        private static extern int SafeArrayAccessData(IntPtr psa, void** data);
+        private static extern int SafeArrayAccessData(IntPtr psa, out IntPtr data);
 
         [DllImport("oleaut32.dll")]
         private static extern int SafeArrayUnaccessData(IntPtr psa);
 
         [DllImport("oleaut32.dll")]
-        private static extern int SafeArrayGetLBound(IntPtr psa, uint dim, int* bound);
+        private static extern int SafeArrayGetLBound(IntPtr psa, uint dim, out int bound);
 
         [DllImport("oleaut32.dll")]
-        private static extern int SafeArrayGetUBound(IntPtr psa, uint dim, int* bound);
+        private static extern int SafeArrayGetUBound(IntPtr psa, uint dim, out int bound);
 
         private static int _securityInitialized;
 
         // ---- COM helpers ----
 
-        public static void* Slot(IntPtr com, int index)
+        /// <summary>The address of a method of a COM object: slot <paramref name="index"/> of its vtable.</summary>
+        public static IntPtr Slot(IntPtr com, int index)
         {
-            return (*(void***)com)[index];
+            return Marshal.ReadIntPtr(Marshal.ReadIntPtr(com), index * IntPtr.Size);
         }
 
         public static void Release(IntPtr com)
         {
             if (com != IntPtr.Zero)
-                ((delegate* unmanaged[Stdcall]<IntPtr, uint>)Slot(com, 2))(com);
+                Marshal.GetDelegateForFunctionPointer<ReleaseFn>(Slot(com, 2))(com);
         }
 
         // RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, EOAC_NONE
@@ -113,7 +129,7 @@ namespace ZenStates.Core.Hardware
             Guid iid = IID_IWbemLocator;
             IntPtr locator;
             const uint CLSCTX_INPROC_SERVER = 1;
-            if (CoCreateInstance(&clsid, IntPtr.Zero, CLSCTX_INPROC_SERVER, &iid, &locator) < 0 || locator == IntPtr.Zero)
+            if (CoCreateInstance(ref clsid, IntPtr.Zero, CLSCTX_INPROC_SERVER, ref iid, out locator) < 0 || locator == IntPtr.Zero)
                 return IntPtr.Zero;
 
             IntPtr resource = Marshal.StringToBSTR(scope);
@@ -121,8 +137,8 @@ namespace ZenStates.Core.Hardware
             {
                 // slot 3: ConnectServer(resource, user, password, locale, securityFlags, authority, context, out services)
                 IntPtr services;
-                int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, IntPtr, IntPtr, int, IntPtr, IntPtr, IntPtr*, int>)Slot(locator, 3))(
-                    locator, resource, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero, IntPtr.Zero, &services);
+                int hr = Marshal.GetDelegateForFunctionPointer<ConnectServerFn>(Slot(locator, 3))(
+                    locator, resource, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero, IntPtr.Zero, out services);
                 if (hr < 0 || services == IntPtr.Zero)
                     return IntPtr.Zero;
 
@@ -144,8 +160,8 @@ namespace ZenStates.Core.Hardware
             try
             {
                 IntPtr enumerator;
-                int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, int, IntPtr, IntPtr*, int>)Slot(services, 20))(
-                    services, language, text, WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, IntPtr.Zero, &enumerator);
+                int hr = Marshal.GetDelegateForFunctionPointer<ExecQueryFn>(Slot(services, 20))(
+                    services, language, text, WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, IntPtr.Zero, out enumerator);
                 if (hr < 0 || enumerator == IntPtr.Zero)
                     return IntPtr.Zero;
 
@@ -164,8 +180,7 @@ namespace ZenStates.Core.Hardware
         {
             IntPtr obj;
             uint returned;
-            int hr = ((delegate* unmanaged[Stdcall]<IntPtr, int, uint, IntPtr*, uint*, int>)Slot(enumerator, 4))(
-                enumerator, WBEM_INFINITE, 1, &obj, &returned);
+            int hr = Marshal.GetDelegateForFunctionPointer<NextFn>(Slot(enumerator, 4))(enumerator, WBEM_INFINITE, 1, out obj, out returned);
             return hr >= 0 && returned == 1 ? obj : IntPtr.Zero;
         }
 
@@ -226,8 +241,7 @@ namespace ZenStates.Core.Hardware
             try
             {
                 IntPtr obj;
-                int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, IntPtr, IntPtr*, IntPtr, int>)Slot(services, 6))(
-                    services, bstr, 0, IntPtr.Zero, &obj, IntPtr.Zero);
+                int hr = Marshal.GetDelegateForFunctionPointer<GetObjectFn>(Slot(services, 6))(services, bstr, 0, IntPtr.Zero, out obj, IntPtr.Zero);
                 return hr >= 0 ? obj : IntPtr.Zero;
             }
             finally
@@ -241,18 +255,20 @@ namespace ZenStates.Core.Hardware
         // IWbemClassObject::Get, slot 4
         private static bool TryGet(IntPtr obj, string property, out Variant value, out int cimType)
         {
-            Variant v = default;
-            int type;
-            int hr;
-            fixed (char* name = property)
+            Variant v = default(Variant);
+            IntPtr name = Marshal.StringToCoTaskMemUni(property);
+            try
             {
-                hr = ((delegate* unmanaged[Stdcall]<IntPtr, char*, int, Variant*, int*, int*, int>)Slot(obj, 4))(
-                    obj, name, 0, &v, &type, null);
+                int type;
+                int hr = Marshal.GetDelegateForFunctionPointer<GetFn>(Slot(obj, 4))(obj, name, 0, ref v, out type, IntPtr.Zero);
+                value = v;
+                cimType = hr >= 0 ? type : 0;
+                return hr >= 0;
             }
-
-            value = v;
-            cimType = hr >= 0 ? type : 0;
-            return hr >= 0;
+            finally
+            {
+                Marshal.FreeCoTaskMem(name);
+            }
         }
 
         public static string GetString(IntPtr obj, string property)
@@ -268,7 +284,7 @@ namespace ZenStates.Core.Hardware
             }
             finally
             {
-                VariantClear(&value);
+                VariantClear(ref value);
             }
         }
 
@@ -313,7 +329,7 @@ namespace ZenStates.Core.Hardware
             }
             finally
             {
-                VariantClear(&value);
+                VariantClear(ref value);
             }
         }
 
@@ -330,7 +346,7 @@ namespace ZenStates.Core.Hardware
             }
             finally
             {
-                VariantClear(&value);
+                VariantClear(ref value);
             }
         }
 
@@ -341,17 +357,17 @@ namespace ZenStates.Core.Hardware
 
             IntPtr psa = (IntPtr)value.Data;
             int lower, upper;
-            if (SafeArrayGetLBound(psa, 1, &lower) < 0 || SafeArrayGetUBound(psa, 1, &upper) < 0 || upper < lower)
+            if (SafeArrayGetLBound(psa, 1, out lower) < 0 || SafeArrayGetUBound(psa, 1, out upper) < 0 || upper < lower)
                 return new byte[0];
 
             byte[] bytes = new byte[upper - lower + 1];
-            void* data;
-            if (SafeArrayAccessData(psa, &data) < 0)
+            IntPtr data;
+            if (SafeArrayAccessData(psa, out data) < 0)
                 return null;
 
             try
             {
-                Marshal.Copy((IntPtr)data, bytes, 0, bytes.Length);
+                Marshal.Copy(data, bytes, 0, bytes.Length);
             }
             finally
             {
@@ -361,7 +377,7 @@ namespace ZenStates.Core.Hardware
             return bytes;
         }
 
-        // The elements of a one-dimensional SAFEARRAY of 32-bit integers or BSTRs
+        // The element count of a one-dimensional SAFEARRAY property of this element type
         private static bool TryReadArray(IntPtr obj, string property, ushort elementType, out Variant value, out IntPtr psa, out int count)
         {
             psa = IntPtr.Zero;
@@ -375,7 +391,7 @@ namespace ZenStates.Core.Hardware
 
             psa = (IntPtr)value.Data;
             int lower, upper;
-            if (SafeArrayGetLBound(psa, 1, &lower) < 0 || SafeArrayGetUBound(psa, 1, &upper) < 0)
+            if (SafeArrayGetLBound(psa, 1, out lower) < 0 || SafeArrayGetUBound(psa, 1, out upper) < 0)
                 return false;
 
             count = upper >= lower ? upper - lower + 1 : 0;
@@ -387,26 +403,26 @@ namespace ZenStates.Core.Hardware
             Variant value;
             IntPtr psa;
             int count;
-            if (!TryReadArray(obj, property, VT_I4, out value, out psa, out count))
-            {
-                // Not an int array (or missing): nothing to clear when Get failed, clear otherwise
-                VariantClear(&value);
-                return null;
-            }
+            bool ok = TryReadArray(obj, property, VT_I4, out value, out psa, out count);
 
             try
             {
+                if (!ok)
+                    return null;
+
                 uint[] result = new uint[count];
-                void* data;
                 if (count > 0)
                 {
-                    if (SafeArrayAccessData(psa, &data) < 0)
+                    IntPtr data;
+                    if (SafeArrayAccessData(psa, out data) < 0)
                         return null;
 
                     try
                     {
+                        int[] raw = new int[count];
+                        Marshal.Copy(data, raw, 0, count);
                         for (int i = 0; i < count; i++)
-                            result[i] = ((uint*)data)[i];
+                            result[i] = unchecked((uint)raw[i]);
                     }
                     finally
                     {
@@ -418,7 +434,7 @@ namespace ZenStates.Core.Hardware
             }
             finally
             {
-                VariantClear(&value);
+                VariantClear(ref value);
             }
         }
 
@@ -427,26 +443,25 @@ namespace ZenStates.Core.Hardware
             Variant value;
             IntPtr psa;
             int count;
-            if (!TryReadArray(obj, property, VT_BSTR, out value, out psa, out count))
-            {
-                VariantClear(&value);
-                return null;
-            }
+            bool ok = TryReadArray(obj, property, VT_BSTR, out value, out psa, out count);
 
             try
             {
+                if (!ok)
+                    return null;
+
                 string[] result = new string[count];
-                void* data;
                 if (count > 0)
                 {
-                    if (SafeArrayAccessData(psa, &data) < 0)
+                    IntPtr data;
+                    if (SafeArrayAccessData(psa, out data) < 0)
                         return null;
 
                     try
                     {
                         for (int i = 0; i < count; i++)
                         {
-                            IntPtr bstr = ((IntPtr*)data)[i];
+                            IntPtr bstr = Marshal.ReadIntPtr(data, i * IntPtr.Size);
                             result[i] = bstr != IntPtr.Zero ? Marshal.PtrToStringBSTR(bstr) : null;
                         }
                     }
@@ -460,7 +475,7 @@ namespace ZenStates.Core.Hardware
             }
             finally
             {
-                VariantClear(&value);
+                VariantClear(ref value);
             }
         }
 
@@ -478,7 +493,7 @@ namespace ZenStates.Core.Hardware
             }
             finally
             {
-                VariantClear(&value);
+                VariantClear(ref value);
             }
         }
 
@@ -487,7 +502,7 @@ namespace ZenStates.Core.Hardware
         {
             Guid iid = IID_IWbemClassObject;
             IntPtr result;
-            int hr = ((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)Slot(unknown, 0))(unknown, &iid, &result);
+            int hr = Marshal.GetDelegateForFunctionPointer<QueryInterfaceFn>(Slot(unknown, 0))(unknown, ref iid, out result);
             return hr >= 0 ? result : IntPtr.Zero;
         }
 
@@ -532,20 +547,30 @@ namespace ZenStates.Core.Hardware
             }
             finally
             {
-                VariantClear(&value);
+                VariantClear(ref value);
             }
         }
 
         // IWbemClassObject::Put, slot 5
+        private static bool Put(IntPtr obj, string property, ref Variant value)
+        {
+            IntPtr name = Marshal.StringToCoTaskMemUni(property);
+            try
+            {
+                return Marshal.GetDelegateForFunctionPointer<PutFn>(Slot(obj, 5))(obj, name, 0, ref value, 0) >= 0;
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(name);
+            }
+        }
+
         public static bool PutUInt(IntPtr obj, string property, uint arg)
         {
-            Variant value = default;
+            Variant value = default(Variant);
             value.Vt = VT_I4; // a uint32 property takes VT_I4
             value.Data = unchecked((int)arg);
-            fixed (char* name = property)
-            {
-                return ((delegate* unmanaged[Stdcall]<IntPtr, char*, int, Variant*, int, int>)Slot(obj, 5))(obj, name, 0, &value, 0) >= 0;
-            }
+            return Put(obj, property, ref value);
         }
 
         public static bool PutBytes(IntPtr obj, string property, byte[] data)
@@ -556,27 +581,25 @@ namespace ZenStates.Core.Hardware
 
             try
             {
-                void* target;
-                if (SafeArrayAccessData(psa, &target) < 0)
+                IntPtr target;
+                if (SafeArrayAccessData(psa, out target) < 0)
                     return false;
 
                 try
                 {
-                    Marshal.Copy(data, 0, (IntPtr)target, data.Length);
+                    Marshal.Copy(data, 0, target, data.Length);
                 }
                 finally
                 {
                     SafeArrayUnaccessData(psa);
                 }
 
-                Variant value = default;
+                Variant value = default(Variant);
                 value.Vt = VT_ARRAY | VT_UI1;
                 value.Data = (long)psa;
-                fixed (char* name = property)
-                {
-                    // Put copies the array
-                    return ((delegate* unmanaged[Stdcall]<IntPtr, char*, int, Variant*, int, int>)Slot(obj, 5))(obj, name, 0, &value, 0) >= 0;
-                }
+
+                // Put copies the array
+                return Put(obj, property, ref value);
             }
             finally
             {
@@ -675,7 +698,7 @@ namespace ZenStates.Core.Hardware
         }
     }
 
-    internal sealed unsafe class NativeWmiOutput : IWmiOutput
+    internal sealed class NativeWmiOutput : IWmiOutput
     {
         private IntPtr _object;
 
@@ -753,7 +776,7 @@ namespace ZenStates.Core.Hardware
         }
     }
 
-    internal sealed unsafe class NativeWmiInstance : IWmiInstance
+    internal sealed class NativeWmiInstance : IWmiInstance
     {
         private readonly object _sync = new object();
         private readonly Dictionary<string, IntPtr> _inSignatures = new Dictionary<string, IntPtr>();
@@ -876,7 +899,7 @@ namespace ZenStates.Core.Hardware
 
                     // IWbemClassObject::SpawnInstance, slot 15
                     IntPtr spawned;
-                    if (((delegate* unmanaged[Stdcall]<IntPtr, int, IntPtr*, int>)NativeWmi.Slot(signature, 15))(signature, 0, &spawned) < 0
+                    if (Marshal.GetDelegateForFunctionPointer<NativeWmi.SpawnInstanceFn>(NativeWmi.Slot(signature, 15))(signature, 0, out spawned) < 0
                         || spawned == IntPtr.Zero)
                         return IntPtr.Zero;
 
@@ -894,8 +917,8 @@ namespace ZenStates.Core.Hardware
 
                 // IWbemServices::ExecMethod, slot 24
                 IntPtr outObject;
-                int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, int, IntPtr, IntPtr, IntPtr*, IntPtr, int>)NativeWmi.Slot(_services, 24))(
-                    _services, objectPath, methodName, 0, IntPtr.Zero, inInstance, &outObject, IntPtr.Zero);
+                int hr = Marshal.GetDelegateForFunctionPointer<NativeWmi.ExecMethodFn>(NativeWmi.Slot(_services, 24))(
+                    _services, objectPath, methodName, 0, IntPtr.Zero, inInstance, out outObject, IntPtr.Zero);
                 return hr >= 0 ? outObject : IntPtr.Zero;
             }
             finally
@@ -918,11 +941,16 @@ namespace ZenStates.Core.Hardware
                 return signature;
 
             IntPtr inSignature, outSignature;
+            IntPtr name = Marshal.StringToCoTaskMemUni(method);
             int hr;
-            fixed (char* name = method)
+            try
             {
-                hr = ((delegate* unmanaged[Stdcall]<IntPtr, char*, int, IntPtr*, IntPtr*, int>)NativeWmi.Slot(_classObject, 19))(
-                    _classObject, name, 0, &inSignature, &outSignature);
+                hr = Marshal.GetDelegateForFunctionPointer<NativeWmi.GetMethodFn>(NativeWmi.Slot(_classObject, 19))(
+                    _classObject, name, 0, out inSignature, out outSignature);
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(name);
             }
 
             if (hr < 0)
