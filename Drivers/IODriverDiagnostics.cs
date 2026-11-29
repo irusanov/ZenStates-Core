@@ -28,6 +28,8 @@ namespace ZenStates.Core.Drivers
         DriverBlockedByWindows,
         DriverSignatureRejected,
         DriverStartFailed,
+        /// <summary>The service is stopped and its start type is not on-demand, which the InpOut driver is installed with.</summary>
+        ServiceConfigChanged,
         DeviceAccessDenied,
         AntiCheatActive,
         /// <summary>The service was stopped and could be started again by the diagnostics. Restart the application.</summary>
@@ -85,6 +87,111 @@ namespace ZenStates.Core.Drivers
         private const string ServiceName = "inpoutx64";
         private const string DeviceName = @"\\.\inpoutx64";
 
+        /// <summary>What is lost without the driver, for the messages. AOD values and the FCH clock registers (BCLK) need it.</summary>
+        public const string FeatureLossText = "the memory impedance values (ProcODT, RTT, drive strengths) and BCLK detection are not available";
+
+        // Shipped in the ZenTimings folder: removes the driver and its service.
+        private const string RemoveScriptHint =
+            "run uninstall_inpoutx64_driver.bat from the ZenTimings folder as administrator to remove the driver service";
+
+        // Removing the service on a PC managed by an organization would go around the administrator's settings.
+        private static string RemoveAdvice()
+        {
+            string how;
+            return IsManagedDevice(out how)
+                ? "contact your IT administrator (this PC looks managed by an organization) instead of removing the service yourself"
+                : RemoveScriptHint;
+        }
+
+        // The disabled service (Start=4). Windows or an administrator can set it on purpose: it is the way to switch a
+        // driver off from the registry, for example as a temporary mitigation on managed PCs.
+        private static void FailDisabled(IODriverDiagnosis d, int error)
+        {
+            string how;
+            bool managed = IsManagedDevice(out how);
+            if (managed)
+                d.Details.Add("This PC looks managed by an organization (" + how + ").");
+
+            string headline = "The InpOut driver service is disabled (its start type is set to 4), so Windows will not load it. " +
+                              "This is probably deliberate: a Windows or Microsoft security mitigation for this driver, a security tool " +
+                              "or an administrator can switch drivers off this way.";
+            string fix = managed
+                ? "Contact your IT administrator before changing it: it was most likely disabled on purpose, and re-enabling or removing it " +
+                  "would go around your organization's settings. ZenTimings runs without it, but " + FeatureLossText + "."
+                : "If you did not disable it yourself, a Windows update or a security tool probably did, because of known security problems " +
+                  "with this driver. ZenTimings runs without it, but " + FeatureLossText + ". To use it anyway, at your own " +
+                  "risk, run \"sc config inpoutx64 start= demand\" in an administrator command prompt and restart the computer.";
+            Fail(d, IODriverFailureReason.ServiceDisabled, error, headline, fix);
+        }
+
+        private static bool? _managedDevice;
+        private static string _managedHow = string.Empty;
+
+        // Domain joined, or enrolled in device management (MDM). A heuristic: it only picks the wording of the advice.
+        private static bool IsManagedDevice(out string how)
+        {
+            if (_managedDevice == null)
+            {
+                bool managed = false;
+                string found = string.Empty;
+                try
+                {
+                    IntPtr name;
+                    int status;
+                    if (NativeMethods.NetGetJoinInformation(null, out name, out status) == 0)
+                    {
+                        if (name != IntPtr.Zero)
+                            NativeMethods.NetApiBufferFree(name);
+                        if (status == 3) // NetSetupDomainName
+                        {
+                            managed = true;
+                            found = "joined to a domain";
+                        }
+                    }
+                }
+                catch
+                {
+                    // ignored
+                }
+
+                if (!managed)
+                {
+                    try
+                    {
+                        using (RegistryKey enrollments = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Enrollments", false))
+                        {
+                            if (enrollments != null)
+                            {
+                                foreach (string sub in enrollments.GetSubKeyNames())
+                                {
+                                    using (RegistryKey key = enrollments.OpenSubKey(sub, false))
+                                    {
+                                        string provider = key == null ? null : key.GetValue("ProviderID") as string;
+                                        if (!string.IsNullOrEmpty(provider))
+                                        {
+                                            managed = true;
+                                            found = "enrolled in device management: " + provider;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // ignored
+                    }
+                }
+
+                _managedHow = found;
+                _managedDevice = managed;
+            }
+
+            how = _managedHow;
+            return _managedDevice.Value;
+        }
+
         // Anti-cheat services and drivers that are known to block or strip access to third-party kernel drivers.
         private static readonly string[] AntiCheatServices =
         {
@@ -119,12 +226,14 @@ namespace ZenStates.Core.Drivers
             {
                 d.Details.Add($"Process with the driver open: {user}");
                 return $"Close {user}: it has the driver open. The service recovers on its own once every program using it has closed; " +
-                       "then start ZenTimings again. Restarting the computer also clears it, but it is not required.";
+                       "then start ZenTimings again. Restarting the computer also clears it, but it is not required. " +
+                       "If it stays stuck after they have closed, " + RemoveAdvice() + ".";
             }
 
             return "Close the programs that use I/O drivers (HWiNFO, other hardware monitors, other ZenTimings windows, game anti-cheat). " +
                    "The service recovers on its own once they have closed; then start ZenTimings again. " +
-                   "Restarting the computer also clears it, but it is not required.";
+                   "Restarting the computer also clears it, but it is not required. " +
+                   "If it stays stuck after they have closed, " + RemoveAdvice() + ".";
         }
 
         public static IODriverDiagnosis Diagnose()
@@ -365,10 +474,7 @@ namespace ZenStates.Core.Drivers
 
             if (startType == 4) // SERVICE_DISABLED
             {
-                Fail(d, IODriverFailureReason.ServiceDisabled, 1058,
-                    "The InpOut driver service is disabled.",
-                    "Another program or a tweaking tool disabled it. Delete the \"inpoutx64\" service (run \"sc delete inpoutx64\" in an " +
-                    "administrator command prompt), restart the computer and start ZenTimings again.");
+                FailDisabled(d, 1058);
                 return;
             }
 
@@ -385,16 +491,41 @@ namespace ZenStates.Core.Drivers
 
                 case 1: // SERVICE_STOPPED
                     ProbeStart(d, svc);
+                    // The driver is installed on demand. Another start type on a stopped service, with a start that
+                    // fails (or is denied), means the service configuration was changed.
+                    if (startType != uint.MaxValue && startType != 3 &&
+                        (d.Reason == IODriverFailureReason.DriverStartFailed ||
+                         d.Reason == IODriverFailureReason.DeviceAccessDenied ||
+                         d.Reason == IODriverFailureReason.Unknown))
+                    {
+                        Fail(d, IODriverFailureReason.ServiceConfigChanged, d.Win32Error,
+                            $"The InpOut driver service is stopped and can't be started: its start type is \"{StartTypeName(startType)}\", " +
+                            "but the driver is installed as on-demand. Another program or a tweak changed the service settings.",
+                            "Set it back with \"sc config inpoutx64 start= demand\" in an administrator command prompt, then start ZenTimings again. " +
+                            "If that is refused, " + RemoveAdvice() + ".");
+                    }
                     break;
 
                 case 4: // SERVICE_RUNNING: the service is fine but the device could not be opened
-                    ProbeDevice(d);
+                    bool deviceOpens = ProbeDevice(d);
                     if (d.Reason == IODriverFailureReason.Unknown)
                     {
-                        Fail(d, IODriverFailureReason.Unknown, 0,
-                            "The InpOut driver service is running but ZenTimings could not talk to it.",
-                            "Another application may hold the driver in an exclusive state, or it may be marked for deletion. " +
-                            "Close other hardware monitoring tools and restart the computer.");
+                        if (deviceOpens)
+                        {
+                            // The state is read now, after the failure. The service can have been started (by a program or
+                            // by hand) after ZenTimings tried to open it, and ZenTimings keeps the failed result until restart.
+                            Fail(d, IODriverFailureReason.Unknown, 0,
+                                "The InpOut driver is running and can be opened now, but it was not available when ZenTimings started. " +
+                                "It was most likely stopped or blocked at that moment and started afterwards.",
+                                "Restart ZenTimings. If this keeps happening, check the service start type (see details) and what else starts or stops the driver.");
+                        }
+                        else
+                        {
+                            Fail(d, IODriverFailureReason.Unknown, 0,
+                                "The InpOut driver service is running but ZenTimings could not talk to it.",
+                                "Another application may hold the driver in an exclusive state, or it may be marked for deletion. " +
+                                "Close other hardware monitoring tools; restarting the computer also clears it, but is not required.");
+                        }
                     }
                     break;
             }
@@ -428,9 +559,7 @@ namespace ZenStates.Core.Drivers
                     break;
 
                 case 1058: // ERROR_SERVICE_DISABLED
-                    Fail(d, IODriverFailureReason.ServiceDisabled, error,
-                        "The InpOut driver service is disabled.",
-                        "Delete the \"inpoutx64\" service (run \"sc delete inpoutx64\" in an administrator command prompt), restart the computer and start ZenTimings again.");
+                    FailDisabled(d, error);
                     break;
 
                 case 1275: // ERROR_DRIVER_BLOCKED
@@ -469,7 +598,7 @@ namespace ZenStates.Core.Drivers
         }
 
         // Tries to open the driver's device without asking for any access, to see which error Windows gives.
-        private static void ProbeDevice(IODriverDiagnosis d)
+        private static bool ProbeDevice(IODriverDiagnosis d)
         {
             IntPtr handle = NativeMethods.CreateFile(DeviceName, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
             if (handle == NativeMethods.InvalidHandle)
@@ -483,12 +612,12 @@ namespace ZenStates.Core.Drivers
                         "Another application or an anti-cheat has restricted the device.",
                         "Close other hardware monitoring tools and anti-cheat software, then restart the computer.");
                 }
+                return false;
             }
-            else
-            {
-                d.Details.Add($"The device {DeviceName} can be opened.");
-                NativeMethods.CloseHandle(handle);
-            }
+
+            d.Details.Add($"The device {DeviceName} can be opened.");
+            NativeMethods.CloseHandle(handle);
+            return true;
         }
 
         private static string DescribeBlockCause()
@@ -581,6 +710,10 @@ namespace ZenStates.Core.Drivers
         // Returns 0 when the library loads, otherwise the Win32 error.
         private static int TryLoadLibrary(string path)
         {
+            // Already loaded by the driver class: nothing to find out, and loading it again must not run its start-up code.
+            if (NativeMethods.GetModuleHandle(Path.GetFileName(path)) != IntPtr.Zero)
+                return 0;
+
             IntPtr module = NativeMethods.LoadLibrary(path);
             if (module == IntPtr.Zero)
                 return Marshal.GetLastWin32Error();
@@ -725,6 +858,15 @@ namespace ZenStates.Core.Drivers
             [DllImport("kernel32.dll", SetLastError = true)]
             [return: MarshalAs(UnmanagedType.Bool)]
             public static extern bool CloseHandle(IntPtr handle);
+
+            [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
+            public static extern int NetGetJoinInformation(string server, out IntPtr name, out int joinStatus);
+
+            [DllImport("netapi32.dll")]
+            public static extern int NetApiBufferFree(IntPtr buffer);
+
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+            public static extern IntPtr GetModuleHandle(string moduleName);
 
             [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
             public static extern IntPtr LoadLibrary(string fileName);
