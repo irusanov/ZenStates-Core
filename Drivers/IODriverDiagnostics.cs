@@ -50,6 +50,18 @@ namespace ZenStates.Core.Drivers
         /// <summary>The Win32 error behind the reason, 0 when there is none.</summary>
         public int Win32Error { get; internal set; }
 
+        /// <summary><see cref="Headline"/> as a code, for a translated text (see <see cref="IODriverMessage"/>).</summary>
+        public IODriverMessage HeadlineCode { get; internal set; }
+
+        /// <summary>The values that go with <see cref="HeadlineCode"/>; never null.</summary>
+        public object[] HeadlineArgs { get; internal set; } = new object[0];
+
+        /// <summary><see cref="Fix"/> as a code, <see cref="IODriverMessage.None"/> when there is no fix.</summary>
+        public IODriverMessage FixCode { get; internal set; }
+
+        /// <summary>The values that go with <see cref="FixCode"/>; never null.</summary>
+        public object[] FixArgs { get; internal set; } = new object[0];
+
         /// <summary>What was found while checking, one fact per entry.</summary>
         public List<string> Details { get; } = new List<string>();
 
@@ -90,6 +102,9 @@ namespace ZenStates.Core.Drivers
         /// <summary>What is lost without the driver, for the messages. AOD values and the FCH clock registers (BCLK) need it.</summary>
         public const string FeatureLossText = "the memory impedance values (ProcODT, RTT, drive strengths) and BCLK detection are not available";
 
+        /// <summary><see cref="FeatureLossText"/> as flags, for a translated text.</summary>
+        public const IODriverFeature LostFeatures = IODriverFeature.MemoryImpedance | IODriverFeature.BclkDetection;
+
         // Shipped in the ZenTimings folder: removes the driver and its service.
         private const string RemoveScriptHint =
             "run uninstall_inpoutx64_driver.bat from the ZenTimings folder as administrator to remove the driver service";
@@ -121,7 +136,9 @@ namespace ZenStates.Core.Drivers
                 : "If you did not disable it yourself, a Windows update or a security tool probably did, because of known security problems " +
                   "with this driver. ZenTimings runs without it, but " + FeatureLossText + ". To use it anyway, at your own " +
                   "risk, run \"sc config inpoutx64 start= demand\" in an administrator command prompt and restart the computer.";
-            Fail(d, IODriverFailureReason.ServiceDisabled, error, headline, fix);
+            Fail(d, IODriverFailureReason.ServiceDisabled, error,
+                new IODriverText(IODriverMessage.ServiceDisabled, headline),
+                new IODriverText(managed ? IODriverMessage.FixServiceDisabledManaged : IODriverMessage.FixServiceDisabled, fix, LostFeatures));
         }
 
         private static bool? _managedDevice;
@@ -219,21 +236,25 @@ namespace ZenStates.Core.Drivers
         }
 
         // The text for a service that Windows can't finish stopping or deleting until the programs using it close.
-        private static string WaitForUsersFix(IODriverDiagnosis d)
+        private static IODriverText WaitForUsersFix(IODriverDiagnosis d)
         {
+            string how;
+            bool managed = IsManagedDevice(out how);
             string user = LookupDriverUser();
             if (!string.IsNullOrEmpty(user))
             {
                 d.Details.Add($"Process with the driver open: {user}");
-                return $"Close {user}: it has the driver open. The service recovers on its own once every program using it has closed; " +
+                return new IODriverText(managed ? IODriverMessage.FixWaitForDriverUserManaged : IODriverMessage.FixWaitForDriverUser,
+                       $"Close {user}: it has the driver open. The service recovers on its own once every program using it has closed; " +
                        "then start ZenTimings again. Restarting the computer also clears it, but it is not required. " +
-                       "If it stays stuck after they have closed, " + RemoveAdvice() + ".";
+                       "If it stays stuck after they have closed, " + RemoveAdvice() + ".", user);
             }
 
-            return "Close the programs that use I/O drivers (HWiNFO, other hardware monitors, other ZenTimings windows, game anti-cheat). " +
+            return new IODriverText(managed ? IODriverMessage.FixWaitForDriverUsersManaged : IODriverMessage.FixWaitForDriverUsers,
+                   "Close the programs that use I/O drivers (HWiNFO, other hardware monitors, other ZenTimings windows, game anti-cheat). " +
                    "The service recovers on its own once they have closed; then start ZenTimings again. " +
                    "Restarting the computer also clears it, but it is not required. " +
-                   "If it stays stuck after they have closed, " + RemoveAdvice() + ".";
+                   "If it stays stuck after they have closed, " + RemoveAdvice() + ".");
         }
 
         public static IODriverDiagnosis Diagnose()
@@ -251,10 +272,12 @@ namespace ZenStates.Core.Drivers
 
             if (string.IsNullOrEmpty(d.Headline))
             {
-                d.Reason = IODriverFailureReason.Unknown;
-                d.Headline = "The I/O driver is not loaded, and the exact reason could not be determined.";
-                d.Fix = "Close other tools that use the InpOut or WinIo driver (HWiNFO, OpenHardwareMonitor, game anti-cheat), " +
-                        "restart the computer and run ZenTimings as administrator.";
+                Fail(d, IODriverFailureReason.Unknown, d.Win32Error,
+                    new IODriverText(IODriverMessage.NotDetermined,
+                        "The I/O driver is not loaded, and the exact reason could not be determined."),
+                    new IODriverText(IODriverMessage.FixNotDetermined,
+                        "Close other tools that use the InpOut or WinIo driver (HWiNFO, OpenHardwareMonitor, game anti-cheat), " +
+                        "restart the computer and run ZenTimings as administrator."));
             }
 
             return d;
@@ -272,8 +295,8 @@ namespace ZenStates.Core.Drivers
             if (!admin)
             {
                 Fail(d, IODriverFailureReason.NotAdministrator, 0,
-                    "ZenTimings is not running as administrator, so the I/O driver can't be installed or opened.",
-                    "Close ZenTimings and start it again with \"Run as administrator\".");
+                    new IODriverText(IODriverMessage.NotAdministrator, "ZenTimings is not running as administrator, so the I/O driver can't be installed or opened."),
+                    new IODriverText(IODriverMessage.FixRunAsAdministrator, "Close ZenTimings and start it again with \"Run as administrator\"."));
                 return;
             }
 
@@ -281,9 +304,9 @@ namespace ZenStates.Core.Drivers
             if (!File.Exists(dllPath))
             {
                 Fail(d, IODriverFailureReason.DllMissing, 2,
-                    $"{fileName} was not found in the ZenTimings folder.",
-                    "Reinstall or re-extract ZenTimings. If the file keeps disappearing, your antivirus is probably deleting it: " +
-                    "add the ZenTimings folder to its exclusions and restore the file.");
+                    new IODriverText(IODriverMessage.DllMissing, $"{fileName} was not found in the ZenTimings folder.", fileName),
+                    new IODriverText(IODriverMessage.FixDllMissing, "Reinstall or re-extract ZenTimings. If the file keeps disappearing, your antivirus is probably deleting it: " +
+                    "add the ZenTimings folder to its exclusions and restore the file."));
                 d.Details.Add($"Expected at: {dllPath}");
                 return;
             }
@@ -317,9 +340,9 @@ namespace ZenStates.Core.Drivers
                 if (d.Reason == IODriverFailureReason.Unknown || d.Reason == IODriverFailureReason.DeviceAccessDenied)
                 {
                     Fail(d, IODriverFailureReason.AntiCheatActive, d.Win32Error,
-                        "An anti-cheat driver is running and is probably blocking the I/O driver: " + names + ".",
-                        "Close the game and its anti-cheat (or stop its service), then restart ZenTimings. " +
-                        "Some anti-cheats stay active until the computer is restarted.");
+                        new IODriverText(IODriverMessage.AntiCheatActive, "An anti-cheat driver is running and is probably blocking the I/O driver: " + names + ".", names),
+                        new IODriverText(IODriverMessage.FixAntiCheatActive, "Close the game and its anti-cheat (or stop its service), then restart ZenTimings. " +
+                        "Some anti-cheats stay active until the computer is restarted."));
                 }
             }
         }
@@ -331,31 +354,31 @@ namespace ZenStates.Core.Drivers
                 case 225: // ERROR_VIRUS_INFECTED
                 case 226: // ERROR_VIRUS_DELETED
                     Fail(d, IODriverFailureReason.DllBlockedByAntivirus, error,
-                        $"Your antivirus blocked {fileName}.",
-                        "Add the ZenTimings folder to the antivirus exclusions, restore the file from quarantine and start ZenTimings again.");
+                        new IODriverText(IODriverMessage.DllBlockedByAntivirus, $"Your antivirus blocked {fileName}.", fileName),
+                        new IODriverText(IODriverMessage.FixDllBlockedByAntivirus, "Add the ZenTimings folder to the antivirus exclusions, restore the file from quarantine and start ZenTimings again."));
                     break;
                 case 1260: // ERROR_ACCESS_DISABLED_BY_POLICY
                 case 1261: // ERROR_ACCESS_DISABLED_NO_SAFER_UI_BY_POLICY
                     Fail(d, IODriverFailureReason.DllBlockedByPolicy, error,
-                        $"Windows blocked {fileName} by policy (Smart App Control, AppLocker or a Group Policy).",
-                        "Turn off Smart App Control (Windows Security > App & browser control) or allow ZenTimings in the policy, then start it again.");
+                        new IODriverText(IODriverMessage.DllBlockedByPolicy, $"Windows blocked {fileName} by policy (Smart App Control, AppLocker or a Group Policy).", fileName),
+                        new IODriverText(IODriverMessage.FixDllBlockedByPolicy, "Turn off Smart App Control (Windows Security > App & browser control) or allow ZenTimings in the policy, then start it again."));
                     break;
                 case 193: // ERROR_BAD_EXE_FORMAT
                 case 216: // ERROR_EXE_MACHINE_TYPE_MISMATCH
                     Fail(d, IODriverFailureReason.DllBadImage, error,
-                        $"{fileName} is damaged or is not built for this version of Windows.",
-                        "Re-download ZenTimings and replace the whole folder.");
+                        new IODriverText(IODriverMessage.DllBadImage, $"{fileName} is damaged or is not built for this version of Windows.", fileName),
+                        new IODriverText(IODriverMessage.FixDllBadImage, "Re-download ZenTimings and replace the whole folder."));
                     break;
                 case 126: // ERROR_MOD_NOT_FOUND
                 case 127: // ERROR_PROC_NOT_FOUND
                     Fail(d, IODriverFailureReason.DllDependencyMissing, error,
-                        $"{fileName} could not be loaded because a library it needs is missing.",
-                        "Install the latest Microsoft Visual C++ Redistributable (x64) and make sure the ZenTimings folder was extracted completely.");
+                        new IODriverText(IODriverMessage.DllDependencyMissing, $"{fileName} could not be loaded because a library it needs is missing.", fileName),
+                        new IODriverText(IODriverMessage.FixDllDependencyMissing, "Install the latest Microsoft Visual C++ Redistributable (x64) and make sure the ZenTimings folder was extracted completely."));
                     break;
                 default:
                     Fail(d, IODriverFailureReason.DllLoadFailed, error,
-                        $"{fileName} could not be loaded: {Describe(error)}.",
-                        "Re-download ZenTimings, extract it to a folder of its own and start it as administrator.");
+                        new IODriverText(IODriverMessage.DllLoadFailed, $"{fileName} could not be loaded: {Describe(error)}.", fileName, error),
+                        new IODriverText(IODriverMessage.FixDllLoadFailed, "Re-download ZenTimings, extract it to a folder of its own and start it as administrator."));
                     break;
             }
         }
@@ -383,10 +406,10 @@ namespace ZenStates.Core.Drivers
                         // inpoutx64.dll creates the service when it loads. If that does not happen, Windows or a
                         // security product refused it; the exact error is not available from outside the DLL.
                         Fail(d, IODriverFailureReason.DriverStartFailed, 0,
-                            "The InpOut driver service was not created. Another application may have removed it, " +
-                            "or Windows or a security product refused to install the driver.",
-                            "Restart the computer and start ZenTimings as administrator. If it still fails, check that " +
-                            "Memory Integrity and the Microsoft Vulnerable Driver Blocklist are not blocking the driver (see details).");
+                            new IODriverText(IODriverMessage.ServiceNotCreated, "The InpOut driver service was not created. Another application may have removed it, " +
+                            "or Windows or a security product refused to install the driver."),
+                            new IODriverText(IODriverMessage.FixServiceNotCreated, "Restart the computer and start ZenTimings as administrator. If it still fails, check that " +
+                            "Memory Integrity and the Microsoft Vulnerable Driver Blocklist are not blocking the driver (see details)."));
                     }
                     else
                     {
@@ -394,9 +417,9 @@ namespace ZenStates.Core.Drivers
                         if (error == 5)
                         {
                             Fail(d, IODriverFailureReason.DeviceAccessDenied, error,
-                                "Access to the InpOut driver service was denied, although ZenTimings runs as administrator. " +
-                                "A security product or anti-cheat is probably protecting it.",
-                                "Close other security or anti-cheat software and restart the computer.");
+                                new IODriverText(IODriverMessage.ServiceAccessDenied, "Access to the InpOut driver service was denied, although ZenTimings runs as administrator. " +
+                                "A security product or anti-cheat is probably protecting it."),
+                                new IODriverText(IODriverMessage.FixServiceAccessDenied, "Close other security or anti-cheat software and restart the computer."));
                         }
                     }
                     return;
@@ -451,9 +474,9 @@ namespace ZenStates.Core.Drivers
                 if (!exists)
                 {
                     Fail(d, IODriverFailureReason.DriverFileMissing, 2,
-                        "The InpOut driver file is missing: it was deleted, probably by an antivirus.",
-                        "Restore the file from the antivirus quarantine or restart ZenTimings so the driver is extracted again, and add the " +
-                        "ZenTimings folder to the antivirus exclusions.");
+                        new IODriverText(IODriverMessage.DriverFileDeleted, "The InpOut driver file is missing: it was deleted, probably by an antivirus."),
+                        new IODriverText(IODriverMessage.FixDriverFileDeleted, "Restore the file from the antivirus quarantine or restart ZenTimings so the driver is extracted again, and add the " +
+                        "ZenTimings folder to the antivirus exclusions."));
                 }
             }
 
@@ -482,9 +505,9 @@ namespace ZenStates.Core.Drivers
             {
                 case 3: // SERVICE_STOP_PENDING
                     Fail(d, IODriverFailureReason.ServiceStopPending, 0,
-                        "The InpOut driver service is in the \"stopping\" state, so it can't be used right now. " +
+                        new IODriverText(IODriverMessage.ServiceStopPending, "The InpOut driver service is in the \"stopping\" state, so it can't be used right now. " +
                         "Windows can't finish stopping it while a program still has the driver open, " +
-                        "for example after another application tried to remove it.",
+                        "for example after another application tried to remove it."),
                         WaitForUsersFix(d));
                     ProbeDevice(d);
                     break;
@@ -493,16 +516,17 @@ namespace ZenStates.Core.Drivers
                     ProbeStart(d, svc);
                     // The driver is installed on demand. Another start type on a stopped service, with a start that
                     // fails (or is denied), means the service configuration was changed.
+                    string how;
                     if (startType != uint.MaxValue && startType != 3 &&
                         (d.Reason == IODriverFailureReason.DriverStartFailed ||
                          d.Reason == IODriverFailureReason.DeviceAccessDenied ||
                          d.Reason == IODriverFailureReason.Unknown))
                     {
                         Fail(d, IODriverFailureReason.ServiceConfigChanged, d.Win32Error,
-                            $"The InpOut driver service is stopped and can't be started: its start type is \"{StartTypeName(startType)}\", " +
-                            "but the driver is installed as on-demand. Another program or a tweak changed the service settings.",
-                            "Set it back with \"sc config inpoutx64 start= demand\" in an administrator command prompt, then start ZenTimings again. " +
-                            "If that is refused, " + RemoveAdvice() + ".");
+                            new IODriverText(IODriverMessage.ServiceConfigChanged, $"The InpOut driver service is stopped and can't be started: its start type is \"{StartTypeName(startType)}\", " +
+                            "but the driver is installed as on-demand. Another program or a tweak changed the service settings.", (IODriverStartType)startType),
+                            new IODriverText(IsManagedDevice(out how) ? IODriverMessage.FixServiceConfigChangedManaged : IODriverMessage.FixServiceConfigChanged, "Set it back with \"sc config inpoutx64 start= demand\" in an administrator command prompt, then start ZenTimings again. " +
+                            "If that is refused, " + RemoveAdvice() + "."));
                     }
                     break;
 
@@ -515,16 +539,16 @@ namespace ZenStates.Core.Drivers
                             // The state is read now, after the failure. The service can have been started (by a program or
                             // by hand) after ZenTimings tried to open it, and ZenTimings keeps the failed result until restart.
                             Fail(d, IODriverFailureReason.Unknown, 0,
-                                "The InpOut driver is running and can be opened now, but it was not available when ZenTimings started. " +
-                                "It was most likely stopped or blocked at that moment and started afterwards.",
-                                "Restart ZenTimings. If this keeps happening, check the service start type (see details) and what else starts or stops the driver.");
+                                new IODriverText(IODriverMessage.RunningButNotAvailableAtStart, "The InpOut driver is running and can be opened now, but it was not available when ZenTimings started. " +
+                                "It was most likely stopped or blocked at that moment and started afterwards."),
+                                new IODriverText(IODriverMessage.FixRunningButNotAvailableAtStart, "Restart ZenTimings. If this keeps happening, check the service start type (see details) and what else starts or stops the driver."));
                         }
                         else
                         {
                             Fail(d, IODriverFailureReason.Unknown, 0,
-                                "The InpOut driver service is running but ZenTimings could not talk to it.",
-                                "Another application may hold the driver in an exclusive state, or it may be marked for deletion. " +
-                                "Close other hardware monitoring tools; restarting the computer also clears it, but is not required.");
+                                new IODriverText(IODriverMessage.RunningButNotResponding, "The InpOut driver service is running but ZenTimings could not talk to it."),
+                                new IODriverText(IODriverMessage.FixRunningButNotResponding, "Another application may hold the driver in an exclusive state, or it may be marked for deletion. " +
+                                "Close other hardware monitoring tools; restarting the computer also clears it, but is not required."));
                         }
                     }
                     break;
@@ -538,8 +562,8 @@ namespace ZenStates.Core.Drivers
             {
                 d.Details.Add("Starting the service by hand worked.");
                 Fail(d, IODriverFailureReason.Recovered, 0,
-                    "The InpOut driver service was stopped. It could be started now.",
-                    "Restart ZenTimings to use it.");
+                    new IODriverText(IODriverMessage.Recovered, "The InpOut driver service was stopped. It could be started now."),
+                    new IODriverText(IODriverMessage.FixRecovered, "Restart ZenTimings to use it."));
                 return;
             }
 
@@ -553,8 +577,8 @@ namespace ZenStates.Core.Drivers
 
                 case 1072: // ERROR_SERVICE_MARKED_FOR_DELETE
                     Fail(d, IODriverFailureReason.ServiceMarkedForDeletion, error,
-                        "The InpOut driver service is marked for deletion, so it can't be started. " +
-                        "Another application removed it while a program still had the driver open.",
+                        new IODriverText(IODriverMessage.ServiceMarkedForDeletion, "The InpOut driver service is marked for deletion, so it can't be started. " +
+                        "Another application removed it while a program still had the driver open."),
                         WaitForUsersFix(d));
                     break;
 
@@ -564,35 +588,36 @@ namespace ZenStates.Core.Drivers
 
                 case 1275: // ERROR_DRIVER_BLOCKED
                     Fail(d, IODriverFailureReason.DriverBlockedByWindows, error,
-                        "Windows blocked the InpOut driver from loading. " + DescribeBlockCause(),
+                        DescribeBlock(),
+                        new IODriverText(IODriverMessage.FixDriverBlocked,
                         "To allow the driver, turn off Memory Integrity (Windows Security > Device security > Core isolation) " +
                         "and/or the Microsoft Vulnerable Driver Blocklist, then restart the computer. " +
-                        "Be aware that these protections are turned off for the whole system, not just for ZenTimings.");
+                        "Be aware that these protections are turned off for the whole system, not just for ZenTimings."));
                     break;
 
                 case 577: // ERROR_INVALID_IMAGE_HASH
                     Fail(d, IODriverFailureReason.DriverSignatureRejected, error,
-                        "Windows rejected the signature of the InpOut driver file (it is unsigned, tampered with, or its signing certificate is no longer accepted).",
-                        "Re-download ZenTimings to get an unmodified driver. If the problem persists, Smart App Control or Memory Integrity may be blocking it (see details).");
+                        new IODriverText(IODriverMessage.DriverSignatureRejected, "Windows rejected the signature of the InpOut driver file (it is unsigned, tampered with, or its signing certificate is no longer accepted)."),
+                        new IODriverText(IODriverMessage.FixDriverSignatureRejected, "Re-download ZenTimings to get an unmodified driver. If the problem persists, Smart App Control or Memory Integrity may be blocking it (see details)."));
                     break;
 
                 case 2:   // ERROR_FILE_NOT_FOUND
                 case 3:   // ERROR_PATH_NOT_FOUND
                     Fail(d, IODriverFailureReason.DriverFileMissing, error,
-                        "The InpOut driver file the service points to was not found.",
-                        "Restart ZenTimings so the driver is extracted again. If the file vanishes, an antivirus is probably deleting it.");
+                        new IODriverText(IODriverMessage.DriverFileNotFound, "The InpOut driver file the service points to was not found."),
+                        new IODriverText(IODriverMessage.FixDriverFileNotFound, "Restart ZenTimings so the driver is extracted again. If the file vanishes, an antivirus is probably deleting it."));
                     break;
 
                 case 5:   // ERROR_ACCESS_DENIED
                     Fail(d, IODriverFailureReason.DeviceAccessDenied, error,
-                        "Windows denied starting the InpOut driver service. Security software or an anti-cheat is probably protecting the service control manager.",
-                        "Close security or anti-cheat software and start ZenTimings again.");
+                        new IODriverText(IODriverMessage.ServiceStartDenied, "Windows denied starting the InpOut driver service. Security software or an anti-cheat is probably protecting the service control manager."),
+                        new IODriverText(IODriverMessage.FixServiceStartDenied, "Close security or anti-cheat software and start ZenTimings again."));
                     break;
 
                 default:
                     Fail(d, IODriverFailureReason.DriverStartFailed, error,
-                        $"The InpOut driver service could not be started: {Describe(error)}.",
-                        "Restart the computer and start ZenTimings as administrator.");
+                        new IODriverText(IODriverMessage.DriverStartFailed, $"The InpOut driver service could not be started: {Describe(error)}.", error),
+                        new IODriverText(IODriverMessage.FixDriverStartFailed, "Restart the computer and start ZenTimings as administrator."));
                     break;
             }
         }
@@ -608,9 +633,9 @@ namespace ZenStates.Core.Drivers
                 if (error == 5 && d.Reason == IODriverFailureReason.Unknown)
                 {
                     Fail(d, IODriverFailureReason.DeviceAccessDenied, error,
-                        "Access to the InpOut device is denied, although ZenTimings runs as administrator. " +
-                        "Another application or an anti-cheat has restricted the device.",
-                        "Close other hardware monitoring tools and anti-cheat software, then restart the computer.");
+                        new IODriverText(IODriverMessage.DeviceAccessDenied, "Access to the InpOut device is denied, although ZenTimings runs as administrator. " +
+                        "Another application or an anti-cheat has restricted the device."),
+                        new IODriverText(IODriverMessage.FixDeviceAccessDenied, "Close other hardware monitoring tools and anti-cheat software, then restart the computer."));
                 }
                 return false;
             }
@@ -620,17 +645,22 @@ namespace ZenStates.Core.Drivers
             return true;
         }
 
-        private static string DescribeBlockCause()
+        // The headline for a driver Windows refused to load, with the probable cause
+        private static IODriverText DescribeBlock()
         {
+            const string blocked = "Windows blocked the InpOut driver from loading. ";
             if (ReadDword(@"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled") == 1)
-                return "Memory Integrity (HVCI) is on and does not allow drivers that are not compatible with it.";
+                return new IODriverText(IODriverMessage.DriverBlockedByHvci,
+                    blocked + "Memory Integrity (HVCI) is on and does not allow drivers that are not compatible with it.");
 
             // The blocklist is on by default on current Windows 11 when the value is absent.
             int? blocklist = ReadDword(@"SYSTEM\CurrentControlSet\Control\CI\Config", "VulnerableDriverBlocklistEnable");
             if (blocklist != 0)
-                return "The driver is probably on the Microsoft Vulnerable Driver Blocklist, which is on.";
+                return new IODriverText(IODriverMessage.DriverBlockedByBlocklist,
+                    blocked + "The driver is probably on the Microsoft Vulnerable Driver Blocklist, which is on.");
 
-            return "Memory Integrity, the Vulnerable Driver Blocklist or a code integrity policy may be the cause.";
+            return new IODriverText(IODriverMessage.DriverBlockedByPolicy,
+                blocked + "Memory Integrity, the Vulnerable Driver Blocklist or a code integrity policy may be the cause.");
         }
 
         private static void AddWindowsPolicyDetails(IODriverDiagnosis d)
@@ -772,12 +802,16 @@ namespace ZenStates.Core.Drivers
             return Path.Combine(systemRoot, path);
         }
 
-        private static void Fail(IODriverDiagnosis d, IODriverFailureReason reason, int win32Error, string headline, string fix)
+        private static void Fail(IODriverDiagnosis d, IODriverFailureReason reason, int win32Error, IODriverText headline, IODriverText fix)
         {
             d.Reason = reason;
             d.Win32Error = win32Error;
-            d.Headline = headline;
-            d.Fix = fix;
+            d.Headline = headline.English;
+            d.HeadlineCode = headline.Code;
+            d.HeadlineArgs = headline.Args;
+            d.Fix = fix.English;
+            d.FixCode = fix.Code;
+            d.FixArgs = fix.Args;
         }
 
         private static string Describe(int error)
