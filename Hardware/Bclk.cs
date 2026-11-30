@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Text;
 using System.Threading;
 using ZenStates.Core.Common;
-using ZenStates.Core.Drivers;
 using ZenStates.Core.Hardware.DRAM;
 using ZenStates.Core.OHWM;
 

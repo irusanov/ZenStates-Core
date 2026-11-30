@@ -16,7 +16,6 @@ using ZenStates.Core.Hardware.DRAM;
 using ZenStates.Core.OHWM;
 using ZenStates.Core.Hardware.Smu.Commands;
 using ZenStates.Core.Hardware;
-using ZenStates.Core.Hardware.MutexLock;
 using ZenStates.Core.Hardware.Apob;
 using ZenStates.Core.Hardware.Aod;
 using ZenStates.Core.Hardware.Smu;

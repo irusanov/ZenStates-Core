@@ -830,7 +830,7 @@ namespace ZenStates.Core.Hardware.Motherboard
                             break;
 
                         case Model.TUF_X470_PLUS_GAMING: // IT8665E
-                    	case Model.ROG_STRIX_B450_F_GAMING: // IT8665E
+                        case Model.ROG_STRIX_B450_F_GAMING: // IT8665E
                             v.Add(new Voltage("Vcore", 0));
                             v.Add(new Voltage("Southbridge 2.5V", 1));
                             v.Add(new Voltage("+12V", 2, 5, 1));
@@ -3044,7 +3044,7 @@ namespace ZenStates.Core.Hardware.Motherboard
                                 t.Add(new Temperature("CPU", 22));
 
                                 // Add all unmapped temperature sensors
-                                 for (int i = 0; i < superIO.Temperatures.Length; i++)
+                                for (int i = 0; i < superIO.Temperatures.Length; i++)
                                 {
                                     if (i != 1 && i != 2 && i != 21 && i != 22 && i != 26 && i != 28)
                                     {

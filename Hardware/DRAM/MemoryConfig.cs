@@ -9,7 +9,6 @@ using ZenStates.Core.Hardware.DRAM.DDR5.Hub;
 using ZenStates.Core.Hardware.DRAM.DDR5.Pmic;
 using ZenStates.Core.Hardware.DRAM.DDR5.Spd;
 using ZenStates.Core.Hardware.DRAM.DDR5.Thermal;
-using ZenStates.Core.Hardware.Smu.Commands;
 using ZenStates.Core.OHWM;
 
 namespace ZenStates.Core.Hardware.DRAM
