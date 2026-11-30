@@ -16,7 +16,6 @@ using ZenStates.Core.Hardware.DRAM;
 using ZenStates.Core.OHWM;
 using ZenStates.Core.Hardware.Smu.Commands;
 using ZenStates.Core.Hardware;
-using ZenStates.Core.Hardware.MutexLock;
 using ZenStates.Core.Hardware.Apob;
 using ZenStates.Core.Hardware.Aod;
 using ZenStates.Core.Hardware.Smu;
@@ -225,6 +224,12 @@ namespace ZenStates.Core
             public string Subsystem { get; }
             public Exception Exception { get; }
 
+            /// <summary>The <see cref="CoreStatus"/> of <see cref="Exception"/>; <see cref="CoreStatus.None"/> when it has none.</summary>
+            public CoreStatus Status
+            {
+                get { return CoreException.GetStatus(Exception); }
+            }
+
             public override string ToString()
             {
                 return string.Format("{0}: {1}", Subsystem, Exception != null ? Exception.Message : string.Empty);
@@ -424,7 +429,7 @@ namespace ZenStates.Core
             if (Opcode.Cpuid(0x00000001, 0, out uint eax, out uint ebx, out uint ecx, out uint edx))
                 topology.logicalCores = Utils.GetBits(ebx, 16, 8);
             else
-                throw new ApplicationException(InitializationExceptionText);
+                throw new CoreException(CoreStatus.CpuInitFailed, InitializationExceptionText);
 
             // The count above is 8 bits wide and reads 0 on a 256-thread package. Fn8000_0008 ECX[7:0] (NC) is the
             // thread count minus one, so it still holds 255 there.
@@ -447,7 +452,7 @@ namespace ZenStates.Core
             }
             else
             {
-                throw new ApplicationException(InitializationExceptionText);
+                throw new CoreException(CoreStatus.CpuInitFailed, InitializationExceptionText);
             }
 
             try
@@ -669,7 +674,7 @@ namespace ZenStates.Core
 #endif
             if (!PawnIo.PawnIo.IsInstalled)
             {
-                ApplicationException notInstalled = new ApplicationException("PawnIO is not installed.");
+                CoreException notInstalled = new CoreException(CoreStatus.PawnIoNotInstalled, "PawnIO is not installed.");
                 WriteCrashLog(notInstalled, null);
                 throw notInstalled;
             }
@@ -683,9 +688,9 @@ namespace ZenStates.Core
 
                 info.vendor = GetVendor();
                 if (info.vendor != Constants.VENDOR_AMD && info.vendor != Constants.VENDOR_HYGON)
-                    throw new Exception("Not an AMD CPU");
+                    throw new CoreException(CoreStatus.NotAmdCpu, "Not an AMD CPU");
 
-                ReportProgress("CPUID");
+                ReportProgress(CoreInitStage.Cpuid);
                 if (Opcode.Cpuid(0x00000001, 0, out uint eax, out uint ebx, out uint ecx, out uint edx))
                 {
                     info.cpuid = eax;
@@ -698,12 +703,12 @@ namespace ZenStates.Core
                 }
                 else
                 {
-                    throw new ApplicationException(InitializationExceptionText);
+                    throw new CoreException(CoreStatus.CpuInitFailed, InitializationExceptionText);
                 }
 
                 Mutexes.Open();
 
-                ReportProgress("PawnIO modules");
+                ReportProgress(CoreInitStage.PawnIoModules);
                 try
                 {
                     _pawnAmd = new AmdFamily17();
@@ -713,18 +718,18 @@ namespace ZenStates.Core
                 }
                 catch (Exception ex)
                 {
-                    throw new ApplicationException("Error initializing PawnIO AMD module.", ex);
+                    throw new CoreException(CoreStatus.PawnIoAmdModuleInitFailed, "Error initializing PawnIO AMD module.", ex);
                 }
 
                 if (info.family >= Family.FAMILY_17H && !_pawnAmd.IsLoaded)
                 {
-                    throw new ApplicationException(
+                    throw new CoreException(CoreStatus.PawnIoSmnModuleNotLoaded,
                         "PawnIO Ryzen SMN module could not be loaded. Make sure the PawnIO driver is installed and running, and that the application runs as administrator.");
                 }
 
                 if (!_pawnRyzenSmu.IsLoaded)
                 {
-                    throw new ApplicationException(
+                    throw new CoreException(CoreStatus.PawnIoSmuModuleNotLoaded,
                         "PawnIO Ryzen SMU module could not be loaded. Make sure the PawnIO driver is installed and running, and that the application runs as administrator.");
                 }
 
@@ -745,7 +750,7 @@ namespace ZenStates.Core
                 {
                     info.packageType = (PackageType)(ebx >> 28);
                     info.codeName = GetCodeName(info);
-                    ReportProgress("SMU");
+                    ReportProgress(CoreInitStage.Smu);
                     SMU.SetRyzenSmu(_pawnRyzenSmu);
                     smu = GetMaintainedSettings.GetByType(info.codeName);
                     smu.Hsmp.Init(this);
@@ -763,7 +768,7 @@ namespace ZenStates.Core
                 }
                 else
                 {
-                    throw new ApplicationException(InitializationExceptionText);
+                    throw new CoreException(CoreStatus.CpuInitFailed, InitializationExceptionText);
                 }
 
                 mmio = new Mmio();
@@ -777,7 +782,7 @@ namespace ZenStates.Core
             }
 
             // Non-critical block
-            ReportProgress("CPU topology");
+            ReportProgress(CoreInitStage.CpuTopology);
             try
             {
                 info.topology = GetCpuTopology(info.family, info.codeName, info.model);
@@ -787,7 +792,7 @@ namespace ZenStates.Core
                 RecordError(errors, ex, "CPU topology");
             }
 
-            ReportProgress("Memory configuration");
+            ReportProgress(CoreInitStage.MemoryConfiguration);
             try
             {
                 memoryConfig = new MemoryConfig(this);
@@ -804,6 +809,7 @@ namespace ZenStates.Core
             // Bclk.MemoryBclkChanged is raised.
             if (Options.MeasureMemoryBclk && bclk != null)
             {
+                ReportProgress(CoreInitStage.Bclk);
                 try
                 {
                     bclk.StartBackgroundMeasurement(true);
@@ -824,7 +830,7 @@ namespace ZenStates.Core
                 RecordError(errors, ex, "Patch level/SVI2");
             }
 
-            ReportProgress("AOD");
+            ReportProgress(CoreInitStage.Aod);
             try
             {
                 info.aod = new AOD(io, this);
@@ -834,7 +840,7 @@ namespace ZenStates.Core
                 RecordError(errors, ex, "AOD");
             }
 
-            ReportProgress("APOB");
+            ReportProgress(CoreInitStage.Apob);
             try
             {
                 // TOP_MEM limits the InpOut lookup to DRAM; the PawnIO module reads it itself
@@ -862,7 +868,7 @@ namespace ZenStates.Core
                 RecordError(errors, ex, "APOB");
             }
 
-            ReportProgress("System info");
+            ReportProgress(CoreInitStage.SystemInfo);
             try
             {
                 systemInfo = new SystemInfo(info, smu, GetAgesaVersion());
@@ -880,7 +886,7 @@ namespace ZenStates.Core
             // The ASUS WMI sensors use System.Management, which Native AOT can't run
             if (systemInfo != null && Options.Wmi.Enabled != false)
             {
-                ReportProgress("ASUS WMI");
+                ReportProgress(CoreInitStage.AsusWmi);
                 try
                 {
                     systemInfo.AddHardware(AsusWmiHardware.TryCreate());
@@ -892,7 +898,7 @@ namespace ZenStates.Core
             }
 #endif
 
-            ReportProgress("Power table");
+            ReportProgress(CoreInitStage.PowerTable);
             try
             {
                 powerTable = new PowerTable(_pawnRyzenSmu, info.codeName);
@@ -903,7 +909,7 @@ namespace ZenStates.Core
                 RecordError(errors, ex, "PowerTable");
             }
 
-            ReportProgress("SMU test");
+            ReportProgress(CoreInitStage.SmuTest);
             try
             {
                 if (!SendTestMessage())
@@ -928,18 +934,18 @@ namespace ZenStates.Core
             Status = errors.Count > 0 ? IODriver.LibStatus.PARTIALLY_OK : IODriver.LibStatus.OK;
         }
 
-        private void ReportProgress(string stage)
+        private void ReportProgress(CoreInitStage stage, string detail = null)
         {
             if (Options == null || !Options.VerboseProgress)
                 return;
 
-            Action<string> callback = Options.InitProgress;
+            InitProgressHandler callback = Options.InitProgress;
             if (callback == null)
                 return;
 
             try
             {
-                callback(stage);
+                callback(stage, detail);
             }
             catch (Exception ex)
             {

@@ -4,12 +4,25 @@ using System.Diagnostics;
 using System.Text;
 using System.Threading;
 using ZenStates.Core.Common;
-using ZenStates.Core.Drivers;
 using ZenStates.Core.Hardware.DRAM;
 using ZenStates.Core.OHWM;
 
 namespace ZenStates.Core.Hardware
 {
+    /// <summary>
+    /// Outcome of a BCLK measurement (<see cref="BclkMeasurement.Status"/>, <see cref="MemoryBclkMeasurement.Status"/>).
+    /// The English reason stays in the Error string; there is no code per failure.
+    /// </summary>
+    public enum BclkStatus
+    {
+        /// <summary>The measurement gave a value.</summary>
+        Ok,
+        /// <summary>The measurement can't be made on this system (driver access, CPU family, counter not there).</summary>
+        Unavailable,
+        /// <summary>The measurement was tried and gave no usable value.</summary>
+        Failed,
+    }
+
     /// <summary>
     /// Result of <see cref="Bclk.MeasureBclk"/>: BCLK derived from the TSC rate against the ACPI timer, not from any register.
     /// </summary>
@@ -26,6 +39,8 @@ namespace ZenStates.Core.Hardware
         public int Samples { get; set; }
         /// <summary>Why the measurement could not be made, null on success.</summary>
         public string Error { get; set; }
+        /// <summary>Whether the measurement gave a value, see <see cref="Error"/> for the reason when not.</summary>
+        public BclkStatus Status { get; set; } = BclkStatus.Failed;
     }
 
     /// <summary>
@@ -55,6 +70,8 @@ namespace ZenStates.Core.Hardware
         public int Samples { get; set; }
         /// <summary>Why the measurement could not be made, null on success.</summary>
         public string Error { get; set; }
+        /// <summary>Whether the measurement gave a value, see <see cref="Error"/> for the reason when not.</summary>
+        public BclkStatus Status { get; set; } = BclkStatus.Failed;
     }
 
     /// <summary>
@@ -618,18 +635,21 @@ namespace ZenStates.Core.Hardware
             if (!_mmio.IsAvailable || !_cpu.IsAmdModuleLoaded)
             {
                 r.Error = "MMIO or MSR access is not available.";
+                r.Status = BclkStatus.Unavailable;
                 return r;
             }
 
             if ((int)_family < (int)Cpu.Family.FAMILY_17H || (int)_family > (int)Cpu.Family.FAMILY_1AH)
             {
                 r.Error = "Unsupported CPU family.";
+                r.Status = BclkStatus.Unavailable;
                 return r;
             }
 
             if (Opcode.Rdtsc == null)
             {
                 r.Error = "RDTSC is not available.";
+                r.Status = BclkStatus.Unavailable;
                 return r;
             }
 
@@ -690,6 +710,7 @@ namespace ZenStates.Core.Hardware
             r.BclkMhz = results[samples / 2];
             r.TscMhz = tscMhz[samples / 2];
             r.SpreadMhz = results[samples - 1] - results[0];
+            r.Status = BclkStatus.Ok;
             return r;
         }
 
@@ -1237,18 +1258,21 @@ namespace ZenStates.Core.Hardware
             if (!_mmio.IsAvailable || !IsInpOutOpen)
             {
                 r.Error = "InpOut is not available (needed to start the counter and to read the ACPI timer).";
+                r.Status = BclkStatus.Unavailable;
                 return r;
             }
 
             if (!_cpu.IsAmdModuleLoaded)
             {
                 r.Error = "SMN access is not available.";
+                r.Status = BclkStatus.Unavailable;
                 return r;
             }
 
             if ((int)_family < (int)Cpu.Family.FAMILY_19H)
             {
                 r.Error = "Unsupported CPU family.";
+                r.Status = BclkStatus.Unavailable;
                 return r;
             }
 
@@ -1259,6 +1283,7 @@ namespace ZenStates.Core.Hardware
             if (umc < 0)
             {
                 r.Error = "No active memory channel found.";
+                r.Status = BclkStatus.Unavailable;
                 return r;
             }
 
@@ -1285,6 +1310,7 @@ namespace ZenStates.Core.Hardware
             {
                 r.Error = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                     "The UMC clock counter is not available (PerfMonCtlClk = 0x{0:X8}).", ctl);
+                r.Status = BclkStatus.Unavailable;
                 return r;
             }
 
@@ -1383,6 +1409,7 @@ namespace ZenStates.Core.Hardware
                 r.Divider = divider;
                 r.BclkMhz = bclk;
                 r.AgreeingSamples = agreeing;
+                r.Status = BclkStatus.Ok;
                 return r;
             }
             finally

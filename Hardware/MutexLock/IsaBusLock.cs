@@ -9,7 +9,7 @@ namespace ZenStates.Core.Hardware.MutexLock
         {
             _acquired = Mutexes.WaitIsaBus(timeoutMs);
             if (!_acquired)
-                throw new TimeoutException($"Timed out waiting for ISA bus lock after {timeoutMs} ms.");
+                throw new CoreException(CoreStatus.IsaBusTimeout, $"Timed out waiting for ISA bus lock after {timeoutMs} ms.", timeoutMs);
         }
 
         public void Dispose()

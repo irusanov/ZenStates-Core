@@ -531,7 +531,7 @@ namespace ZenStates.Core
         {
             PTDef def = GetPowerTableDef(smu.PmTableVersion) ?? new PTDef();
             if (def.tableSize <= 0)
-                throw new ApplicationException("Invalid table size.");
+                throw new CoreException(CoreStatus.PowerTableInvalidSize, "Invalid table size.");
 
             tableDef = def;
             TableSize = def.tableSize;
@@ -886,7 +886,7 @@ namespace ZenStates.Core
                             return SMU.Status.OK;
                     }
                 }
-                catch (TimeoutException ex)
+                catch (Exception ex) when (CoreException.IsTimeoutException(ex))
                 {
                     // Another process holds the bus; retrying right away won't help.
                     // The next periodic refresh will try again.

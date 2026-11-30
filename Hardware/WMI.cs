@@ -32,7 +32,7 @@ namespace ZenStates.Core.Hardware
                 using (var sc = new ServiceController("Winmgmt"))
                 {
                     if (sc.Status != ServiceControllerStatus.Running)
-                        throw new ManagementException(@"Windows Management Instrumentation service is not running");
+                        throw new CoreException(CoreStatus.WmiServiceNotRunning, @"Windows Management Instrumentation service is not running");
                 }
 
                 ManagementScope mScope = new ManagementScope(scope);
@@ -41,9 +41,9 @@ namespace ZenStates.Core.Hardware
                 if (mScope.IsConnected)
                     return mScope;
                 else
-                    throw new ManagementException($@"Failed to connect to {scope}");
+                    throw new CoreException(CoreStatus.WmiConnectFailed, $@"Failed to connect to {scope}", scope);
             }
-            catch (ManagementException ex)
+            catch (Exception ex) when (ex is ManagementException || ex is CoreException)
             {
                 Debug.WriteLine(string.Format("WMI: {0}", ex.Message));
                 throw;

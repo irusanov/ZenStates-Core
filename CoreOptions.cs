@@ -1,4 +1,3 @@
-using System;
 using ZenStates.Core.Drivers;
 
 namespace ZenStates.Core
@@ -58,10 +57,10 @@ namespace ZenStates.Core
         public const int DefaultMemoryBclkRefreshIntervalMs = 10000;
 
         /// <summary>
-        /// Called with a short description of each initialization stage as <see cref="Cpu"/> starts it,
-        /// e.g. to show progress on a splash screen. Runs on the constructing thread; exceptions are ignored.
+        /// Called with each initialization stage as <see cref="Cpu"/> starts it, e.g. to show progress on a splash
+        /// screen. Runs on the constructing thread; exceptions are ignored.
         /// </summary>
-        public Action<string> InitProgress { get; set; }
+        public InitProgressHandler InitProgress { get; set; }
 
         /// <summary>
         /// Report each initialization stage to <see cref="InitProgress"/>. On by default; when off, the callback is not
