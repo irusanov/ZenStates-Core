@@ -172,6 +172,7 @@ namespace ZenStates.Core.Hardware.Motherboard
         X570_AORUS_PRO,
         X570_GAMING_X,
         X570_AORUS_ULTRA,
+        X570_AORUS_ELITE,
         B650_AORUS_ELITE,
         B650_AORUS_ELITE_AX,
         B650_AORUS_ELITE_V2,
