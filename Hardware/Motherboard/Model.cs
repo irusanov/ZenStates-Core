@@ -192,6 +192,7 @@ namespace ZenStates.Core.Hardware.Motherboard
         X870_AORUS_ELITE_WIFI7,
         X870_AORUS_ELITE_WIFI7_ICE,
         X670_AORUS_ELITE_AX,
+        B850M_FORCE, // There are several B850M FORCE models, will use a generic one for all of them
 
         // Framework
         FRANBMCP03, // Intel Core i5-1135G7

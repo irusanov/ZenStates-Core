@@ -398,6 +398,8 @@ namespace ZenStates.Core.Hardware.Motherboard
                     return Model.X570_Gaming_Plus;
                 case var _ when name.Equals("X670E AORUS XTREME", StringComparison.OrdinalIgnoreCase):
                     return Model.X670E_AORUS_XTREME;
+                case var _ when name.StartsWith("B850M FORCE", StringComparison.OrdinalIgnoreCase):
+                    return Model.B850M_FORCE;
                 case var _ when name.Equals("X870E AORUS PRO", StringComparison.OrdinalIgnoreCase):
                     return Model.X870E_AORUS_PRO;
                 case var _ when name.Equals("X870E AORUS PRO ICE", StringComparison.OrdinalIgnoreCase):

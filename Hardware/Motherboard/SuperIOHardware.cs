@@ -1496,6 +1496,7 @@ namespace ZenStates.Core.Hardware.Motherboard
                             break;
 
                         case Model.X670_AORUS_ELITE_AX:
+                        case Model.B850M_FORCE: // IT8696E
                             v.Add(new Voltage("Vcore", 0, 0, 1));
                             v.Add(new Voltage("+3.3V", 1, 6.49F, 10));
                             v.Add(new Voltage("+12V", 2, 5, 1));
