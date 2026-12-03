@@ -80,9 +80,9 @@ namespace ZenStates.Core.Drivers
         FixRunningButNotAvailableAtStart = 217,
         FixRunningButNotResponding = 218,
         FixRecovered = 219,
-        /// <summary>Args: the features lost without the driver (<see cref="IODriverFeature"/>).</summary>
+        /// <summary>No args: the application adds the lost features (<see cref="IODriverFeature"/>) itself.</summary>
         FixServiceDisabled = 220,
-        /// <summary>Args: the features lost without the driver (<see cref="IODriverFeature"/>). On a PC managed by an organization.</summary>
+        /// <summary>On a PC managed by an organization.</summary>
         FixServiceDisabledManaged = 221,
         FixDriverBlocked = 222,
         FixDriverSignatureRejected = 223,

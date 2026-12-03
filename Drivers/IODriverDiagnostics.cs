@@ -130,15 +130,17 @@ namespace ZenStates.Core.Drivers
             string headline = "The InpOut driver service is disabled (its start type is set to 4), so Windows will not load it. " +
                               "This is probably deliberate: a Windows or Microsoft security mitigation for this driver, a security tool " +
                               "or an administrator can switch drivers off this way.";
+            // The line about what is lost without the driver is added by the application (see FeatureLossText).
             string fix = managed
                 ? "Contact your IT administrator before changing it: it was most likely disabled on purpose, and re-enabling or removing it " +
-                  "would go around your organization's settings. ZenTimings runs without it, but " + FeatureLossText + "."
+                  "would go around your organization's settings."
                 : "If you did not disable it yourself, a Windows update or a security tool probably did, because of known security problems " +
-                  "with this driver. ZenTimings runs without it, but " + FeatureLossText + ". To use it anyway, at your own " +
-                  "risk, run \"sc config inpoutx64 start= demand\" in an administrator command prompt and restart the computer.";
+                  "with this driver. To use the driver again, run uninstall_inpoutx64_driver.bat from the ZenTimings folder as administrator, " +
+                  "or turn on \"Uninstall inpoutx64 driver on close\" in Options and close ZenTimings (it asks before removing a disabled service; allow it). " +
+                  "ZenTimings installs the driver again the next time it starts. Do this only if you trust the driver, because it undoes the protection.";
             Fail(d, IODriverFailureReason.ServiceDisabled, error,
                 new IODriverText(IODriverMessage.ServiceDisabled, headline),
-                new IODriverText(managed ? IODriverMessage.FixServiceDisabledManaged : IODriverMessage.FixServiceDisabled, fix, LostFeatures));
+                new IODriverText(managed ? IODriverMessage.FixServiceDisabledManaged : IODriverMessage.FixServiceDisabled, fix));
         }
 
         private static bool? _managedDevice;
