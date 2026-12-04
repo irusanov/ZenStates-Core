@@ -760,6 +760,41 @@ namespace ZenStates.Core.Hardware.Motherboard
                 case Manufacturer.ASUS:
                     switch (model)
                     {
+                        case Model.ROG_CROSSHAIR_VI_HERO: // IT8665E
+                            v.Add(new Voltage("Vcore", 0, 1, 1));
+                            v.Add(new Voltage("DRAM Voltage", 1, 1, 1));
+                            v.Add(new Voltage("+12V", 2, 5, 1));
+                            v.Add(new Voltage("+5V", 3, 1.5f, 1));
+                            v.Add(new Voltage("CPU NB/SoC", 4, 1, 1)); // matches ASUS WMI "CPU SOC Voltage"
+                            v.Add(new Voltage("VDDP Voltage", 5, 1, 1));
+                            v.Add(new Voltage("1.8V PLL", 6, 1, 1)); // matches ASUS WMI and the BIOS monitor
+                            v.Add(new Voltage("3VSB", 7, 10, 10));
+                            v.Add(new Voltage("CMOS Battery", 8, 10, 10));
+
+                            t.Add(new Temperature("CPU", 0));
+                            t.Add(new Temperature("Motherboard", 1));
+                            // These 4 temperatures move in sync and I can't tell them apart
+                            t.Add(new Temperature("VRM", 2));
+                            t.Add(new Temperature("Temperature #4", 3));
+                            t.Add(new Temperature("Temperature #5", 4));
+                            t.Add(new Temperature("Temperature #6", 5));
+
+                            f.Add(new Fan("CPU Fan", 0));
+                            f.Add(new Fan("Fan #2", 1));
+                            f.Add(new Fan("Fan #3", 2));
+                            f.Add(new Fan("Fan #4", 3));
+                            f.Add(new Fan("Fan #5", 4));
+                            f.Add(new Fan("Fan #6", 5));
+
+                            c.Add(new Control("CPU Fan", 0));
+                            c.Add(new Control("Fan #2", 1));
+                            c.Add(new Control("Fan #3", 2));
+                            c.Add(new Control("Fan #4", 3));
+                            c.Add(new Control("Fan #5", 4));
+                            c.Add(new Control("Fan #6", 5));
+
+                            break;
+
                         case Model.PRIME_X370_PRO: // IT8665E
                             v.Add(new Voltage("Vcore", 0));
                             v.Add(new Voltage("Southbridge 2.5V", 1));
@@ -795,6 +830,7 @@ namespace ZenStates.Core.Hardware.Motherboard
                             break;
 
                         case Model.TUF_X470_PLUS_GAMING: // IT8665E
+                        case Model.ROG_STRIX_B450_F_GAMING: // IT8665E
                             v.Add(new Voltage("Vcore", 0));
                             v.Add(new Voltage("Southbridge 2.5V", 1));
                             v.Add(new Voltage("+12V", 2, 5, 1));
@@ -1084,7 +1120,7 @@ namespace ZenStates.Core.Hardware.Motherboard
                             v.Add(new Voltage("+5V", 3, 1.5F, 1));
                             v.Add(new Voltage("CPU NB/SoC", 4, 0, 1));
                             v.Add(new Voltage("VDDP", 5, 0, 1));
-                            v.Add(new Voltage("DIMM A/B", 6, 0, 1));
+                            v.Add(new Voltage("VDIMM", 6, 0, 1));
                             v.Add(new Voltage("+3V Standby", 7, 10, 10));
                             v.Add(new Voltage("CMOS Battery", 8, 10, 10));
                             v.Add(new Voltage("AVCC3", 9, 54, 10));
@@ -1196,7 +1232,7 @@ namespace ZenStates.Core.Hardware.Motherboard
                             v.Add(new Voltage("+5V", 3, 15f, 10f));
                             v.Add(new Voltage("CPU NB/SoC", 4));
                             v.Add(new Voltage("CPU VDDP", 5));
-                            v.Add(new Voltage("DRAM", 6));
+                            v.Add(new Voltage("VDIMM", 6));
                             v.Add(new Voltage("+3V Standby", 7, 1, 1));
                             v.Add(new Voltage("CMOS Battery", 8, 1, 1));
                             v.Add(new Voltage("AVCC3", 9, 1, 1));
@@ -1216,13 +1252,14 @@ namespace ZenStates.Core.Hardware.Motherboard
 
                         case Model.X570_AORUS_MASTER: // IT8688E
                         case Model.X570_AORUS_ULTRA:
+                        case Model.X570_AORUS_ELITE:
                             v.Add(new Voltage("Vcore", 0));
                             v.Add(new Voltage("+3.3V", 1, 29.4f, 45.3f));
                             v.Add(new Voltage("+12V", 2, 10f, 2f));
                             v.Add(new Voltage("+5V", 3, 15f, 10f));
                             v.Add(new Voltage("CPU NB/SoC", 4));
                             v.Add(new Voltage("VDDP", 5));
-                            v.Add(new Voltage("DIMM A/B", 6));
+                            v.Add(new Voltage("VDIMM", 6));
                             v.Add(new Voltage("+3V Standby", 7, 1f, 10f));
                             v.Add(new Voltage("CMOS Battery", 8, 1f, 10f));
                             t.Add(new Temperature("System #1", 0));
@@ -1251,7 +1288,7 @@ namespace ZenStates.Core.Hardware.Motherboard
                             v.Add(new Voltage("+5V", 3, 15f, 10f));
                             v.Add(new Voltage("CPU NB/SoC", 4));
                             v.Add(new Voltage("VDDP", 5));
-                            v.Add(new Voltage("DIMM A/B", 6));
+                            v.Add(new Voltage("VDIMM", 6));
                             v.Add(new Voltage("+3V Standby", 7, 10f, 10f));
                             v.Add(new Voltage("CMOS Battery", 8, 10f, 10f));
                             t.Add(new Temperature("System #1", 0));
@@ -1280,7 +1317,7 @@ namespace ZenStates.Core.Hardware.Motherboard
                             v.Add(new Voltage("+5V", 3, 15f, 10f));
                             v.Add(new Voltage("CPU NB/SoC", 4));
                             v.Add(new Voltage("VDDP", 5));
-                            v.Add(new Voltage("DIMM A/B", 6));
+                            v.Add(new Voltage("VDIMM", 6));
                             t.Add(new Temperature("System #1", 0));
                             t.Add(new Temperature("System #2", 1));
                             t.Add(new Temperature("CPU", 2));
@@ -1459,6 +1496,7 @@ namespace ZenStates.Core.Hardware.Motherboard
                             break;
 
                         case Model.X670_AORUS_ELITE_AX:
+                        case Model.B850M_FORCE: // IT8696E
                             v.Add(new Voltage("Vcore", 0, 0, 1));
                             v.Add(new Voltage("+3.3V", 1, 6.49F, 10));
                             v.Add(new Voltage("+12V", 2, 5, 1));
@@ -2690,6 +2728,50 @@ namespace ZenStates.Core.Hardware.Motherboard
 
                             break;
 
+                        // Mapped from a debug report (Ryzen 7 5700X, BIOS 5031, Debug_Report_29858517.0951284.txt)
+                        // and an HWiNFO screenshot of the same board (issue #115). The scale of inputs 9-11 is the one
+                        // HWiNFO applies (x2). No input carries the DRAM voltage (1.40V set in BIOS): none reads it at
+                        // x1 or x2 and HWiNFO shows no DRAM rail either, so VDIMM is left unmapped. The ASUS default
+                        // used to label input 10 "CPU VDDIO", which the DDR4 panel then showed as a 0.92V VDIMM.
+                        case Model.ROG_STRIX_X570_E_GAMING: // NCT6798D-R
+                            v.Add(new Voltage("Vcore", 0));
+                            v.Add(new Voltage("+5V", 1, 4, 1));
+                            v.Add(new Voltage("AVSB", 2, 34, 34));
+                            v.Add(new Voltage("+3.3V", 3, 34, 34));
+                            v.Add(new Voltage("+12V", 4, 11, 1));
+                            v.Add(new Voltage("Voltage #6", 5, true)); // HWiNFO VIN8
+                            v.Add(new Voltage("Voltage #7", 6, true)); // HWiNFO VIN4
+                            v.Add(new Voltage("+3V Standby", 7, 34, 34));
+                            v.Add(new Voltage("CMOS Battery", 8, 34, 34));
+                            v.Add(new Voltage("Voltage #10", 9, 1, 1, 0, true)); // HWiNFO VTT, 1.808V
+                            v.Add(new Voltage("Voltage #11", 10, 1, 1, 0, true)); // HWiNFO VIN5
+                            v.Add(new Voltage("Voltage #12", 11, 1, 1, 0, true)); // HWiNFO VIN6
+                            v.Add(new Voltage("Voltage #13", 12, true)); // HWiNFO VIN2
+                            v.Add(new Voltage("Voltage #14", 13, true)); // HWiNFO VIN3
+                            v.Add(new Voltage("Voltage #15", 14, true)); // HWiNFO VIN7
+                            v.Add(new Voltage("Voltage #16", 15, true)); // HWiNFO VIN9
+
+                            t.Add(new Temperature("CPU", 1)); // HWiNFO CPU
+                            t.Add(new Temperature("Motherboard", 2));
+                            t.Add(new Temperature("Temperature #3", 3));
+                            t.Add(new Temperature("Temperature #4", 4));
+                            t.Add(new Temperature("Temperature #5", 5));
+                            t.Add(new Temperature("Temperature #6", 6));
+
+                            for (int i = 0; i < superIO.Fans.Length; i++)
+                            {
+                                string name = i == 0 ? "Chassis Fan #1" : i == 1 ? "CPU Fan" : "Fan #" + (i + 1);
+                                f.Add(new Fan(name, i));
+                            }
+
+                            for (int i = 0; i < superIO.Controls.Length; i++)
+                            {
+                                string name = i == 0 ? "Chassis Fan #1" : i == 1 ? "CPU Fan" : "Fan #" + (i + 1);
+                                c.Add(new Control(name, i));
+                            }
+
+                            break;
+
                         case Model.ROG_STRIX_B550_F_GAMING_WIFI: // NCT6798D-R
                             v.Add(new Voltage("Vcore", 0, 2, 2));
                             v.Add(new Voltage("+5V", 1, 4, 1));
@@ -2750,34 +2832,36 @@ namespace ZenStates.Core.Hardware.Motherboard
 
                         case Model.ROG_CROSSHAIR_X670E_GENE: // NCT6799D
                         case Model.ROG_CROSSHAIR_X670E_HERO:
-                            v.Add(new Voltage("Vcore", 0, 2, 2)); // This is wrong
+                            v.Add(new Voltage("Vcore", 0, 15, 136));
                             v.Add(new Voltage("+5V", 1, 4, 1));
                             v.Add(new Voltage("AVCC", 2, 34, 34));
                             v.Add(new Voltage("+3.3V", 3, 34, 34));
                             v.Add(new Voltage("+12V", 4, 11, 1));
-                            v.Add(new Voltage("Voltage #6", 5, true));
-                            v.Add(new Voltage("Voltage #7", 6, true));
+                            v.Add(new Voltage("CPU MISC", 5, 9, 82));
+                            v.Add(new Voltage("CPU NB/SoC", 6, 9, 82));
                             v.Add(new Voltage("+3V Standby", 7, 34, 34));
                             v.Add(new Voltage("CMOS Battery", 8, 34, 34));
-                            v.Add(new Voltage("CPU Termination", 9)); // This is wrong
-                            v.Add(new Voltage("Voltage #11", 10, true));
-                            v.Add(new Voltage("Voltage #12", 11, true));
-                            v.Add(new Voltage("Voltage #13", 12, true));
-                            v.Add(new Voltage("Voltage #14", 13, true));
-                            v.Add(new Voltage("Voltage #15", 14, true));
-                            t.Add(new Temperature("CPU Core", 0));
-                            t.Add(new Temperature("Temperature #1", 1)); // No matching temp value
-                            t.Add(new Temperature("Motherboard", 2)); // Matches MB in HWinfo
-                            t.Add(new Temperature("Temperature #3", 3)); // No matching temp value
-                            t.Add(new Temperature("Temperature #4", 4)); // No matching temp value
-                            t.Add(new Temperature("Temperature #5", 5)); // No matching temp value
-                            t.Add(new Temperature("Temperature #6", 6)); // No matching temp value
-                            t.Add(new Temperature("Temperature #7", 8)); // Matches MB in HWinfo
-                            t.Add(new Temperature("CPU", 22)); // Matches MB in HWinfo
-                            t.Add(new Temperature("T_SEN", 24));
+                            v.Add(new Voltage("VTT", 9, 34, 34));
+                            v.Add(new Voltage("Chipset #1 +1.05v", 10, 1, 1));
+                            v.Add(new Voltage("Chipset #2 +1.05v", 11, 1, 1));
+                            v.Add(new Voltage("1.8V Standby", 12, 36, 47)); // HWiNFO 1.8V_ALW
+                            v.Add(new Voltage("CPU VDDIO", 13, 9, 82));
+                            v.Add(new Voltage("1.8V PLL", 14, 17, 36));
+                            v.Add(new Voltage("Voltage #16", 15)); // HWiNFO VIN9
 
-                            for (int i = 0; i < superIO.Fans.Length; i++)
-                                f.Add(new Fan("Fan #" + (i + 1), i));
+                            t.Add(new Temperature("CPU Package", 0)); // PECI_0 / SB-TSI
+                            t.Add(new Temperature("Temperature #1", 1)); // CPUTIN input, not shown by HWiNFO; rises under load, source unknown (VRM?)
+                            t.Add(new Temperature("Motherboard", 2)); // SYSTIN
+                            t.Add(new Temperature("Temperature #8", 8)); // TSENSOR
+                            t.Add(new Temperature("CPU", 22)); // PECI_0_CAL
+
+                            f.Add(new Fan("Chassis Fan #1", 0));
+                            f.Add(new Fan("CPU Fan", 1));
+                            f.Add(new Fan("Fan #3", 2));
+                            f.Add(new Fan("Fan #4", 3));
+                            f.Add(new Fan("Fan #5", 4));
+                            f.Add(new Fan("Fan #6", 5));
+                            f.Add(new Fan("Fan #7", 6));
 
                             for (int i = 0; i < superIO.Controls.Length; i++)
                                 c.Add(new Control("Fan #" + (i + 1), i));
@@ -2950,9 +3034,10 @@ namespace ZenStates.Core.Hardware.Motherboard
                                 v.Add(new Voltage("1.8V PLL", 14, 17, 36));
 
                                 // The following mappings only apply when FanXpert is off in Armoury Crate.
-                                t.Add(new Temperature("CPU Package", 0));
-                                t.Add(new Temperature("VRM", 1));
-                                t.Add(new Temperature("Motherboard", 2));
+                                t.Add(new Temperature("CPU Package", 26)); // CPU PACKAGE
+                                t.Add(new Temperature("CPU Socket", 1)); // CPUTIN
+                                t.Add(new Temperature("Motherboard", 2)); // SYSTIN
+                                t.Add(new Temperature("DIMM Thermistor", 28));
 
                                 // BIOS 1804 or above moved CPU Temp Sensor to 21
                                 t.Add(new Temperature("CPU", 21));
@@ -2961,10 +3046,9 @@ namespace ZenStates.Core.Hardware.Motherboard
                                 t.Add(new Temperature("CPU", 22));
 
                                 // Add all unmapped temperature sensors
-                                for (int i = 3; i < superIO.Temperatures.Length; i++)
+                                for (int i = 0; i < superIO.Temperatures.Length; i++)
                                 {
-                                    // 21 and 22 are not used at the same time
-                                    if (i != 21 && i != 22)
+                                    if (i != 1 && i != 2 && i != 21 && i != 22 && i != 26 && i != 28)
                                     {
                                         t.Add(new Temperature($"Temperature #{i}", i));
                                     }
@@ -3015,6 +3099,42 @@ namespace ZenStates.Core.Hardware.Motherboard
 
                             for (int i = 0; i < fanControlNames.Length; i++)
                                 c.Add(new Control(fanControlNames[i], i));
+
+                            break;
+
+                        case Model.ROG_CROSSHAIR_X870E_GLACIAL:
+                            // Mapped from a debug report (AMD Ryzen 7 9850X3D 8-Core Processor, BIOS 1103, Debug_Report_29858997.830428.txt)
+                            v.Add(new Voltage("Vcore", 0, 15, 136));
+                            v.Add(new Voltage("+5V", 1, 4, 1));
+                            v.Add(new Voltage("AVSB", 2, 34, 34));
+                            v.Add(new Voltage("+3.3V", 3, 34, 34));
+                            v.Add(new Voltage("+12V", 4, 11, 1));
+                            v.Add(new Voltage("CPU MISC", 5, 9, 82));
+                            v.Add(new Voltage("CPU NB/SoC", 6, 9, 82));
+                            v.Add(new Voltage("+3V Standby", 7, 34, 34));
+                            v.Add(new Voltage("CMOS Battery", 8, 34, 34));
+                            v.Add(new Voltage("VTT", 9, 34, 34));
+                            v.Add(new Voltage("Chipset 0 VDD", 10, 1, 1));
+                            v.Add(new Voltage("Chipset 1 VDD", 11, 1, 1));
+                            v.Add(new Voltage("Chipset Standby", 12));
+                            v.Add(new Voltage("CPU VDDIO", 13, 9, 82));
+                            v.Add(new Voltage("1.8V PLL", 14, 17, 36));
+
+                            t.Add(new Temperature("VRM", 1));
+                            t.Add(new Temperature("Motherboard", 2));
+                            t.Add(new Temperature("Temperature #3", 3));
+                            t.Add(new Temperature("Temperature #4", 4));
+                            t.Add(new Temperature("Temperature #5", 5));
+                            t.Add(new Temperature("Temperature #6", 6));
+                            t.Add(new Temperature("Temperature #8", 7));
+                            t.Add(new Temperature("CPU", 21));
+                            t.Add(new Temperature("Temperature #27", 26));
+
+                            for (int i = 0; i < superIO.Fans.Length; i++)
+                                f.Add(new Fan("Fan #" + (i + 1), i));
+
+                            for (int i = 0; i < superIO.Controls.Length; i++)
+                                c.Add(new Control("Fan #" + (i + 1), i));
 
                             break;
 
@@ -3150,9 +3270,13 @@ namespace ZenStates.Core.Hardware.Motherboard
                             v.Add(new Voltage("Voltage #15", 14, true));
                             v.Add(new Voltage("Voltage #16", 15, true));
 
-                            t.Add(new Temperature("CPU", 22));
+                            t.Add(new Temperature("Temperature #1", 1)); // This is not CPU and is not shown in HwInfo, maybe VRM?
                             t.Add(new Temperature("Motherboard", 2));
                             t.Add(new Temperature("T-Sensor", 6));
+                            // Depending on BIOS version, the CPU temperature is either at index 21 or 22
+                            t.Add(new Temperature("CPU", 21));
+                            t.Add(new Temperature("CPU", 22));
+                            t.Add(new Temperature("CPU Package", 26));
 
                             f.Add(new Fan("Chassis Fan", 0));
                             f.Add(new Fan("CPU Fan", 1));

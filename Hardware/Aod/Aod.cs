@@ -19,7 +19,6 @@ namespace ZenStates.Core.Hardware.Aod
         public readonly ACPI acpi;
         internal readonly Cpu.CodeName codeName;
         internal readonly uint patchLevel;
-        internal readonly bool hasRMP;
         public AodTable Table;
 
         [Serializable]
@@ -51,7 +50,6 @@ namespace ZenStates.Core.Hardware.Aod
             this.acpi = new ACPI(io);
             this.Table = new AodTable();
             this.patchLevel = this.cpuInstance.info.patchLevel;
-            this.hasRMP = GetWmiFunctions().ContainsKey("Set RMP Profile");
             this.Init();
         }
 
@@ -237,6 +235,58 @@ namespace ZenStates.Core.Hardware.Aod
 
         struct BaseDictionary { public Dictionary<string, int> Dict; public int LastOffset; }
 
+        // The 32-bit fields right after MemClk (Tcl, Trcd, Trp, Tras, Trc, Twr) that an occurrence of the MemClk
+        // value must be followed by, and the largest value one of them can hold.
+        private const int MemClkAnchorFields = 6;
+        private const uint MemClkAnchorMaxValue = 0x3FF;
+
+        /// <summary>
+        /// Finds MemClk in the raw AOD table, which every other field is located from. The two bytes of the value can
+        /// also turn up elsewhere in the table, so the last occurrence that is followed by plausible timings is
+        /// taken. When none is, the last occurrence is used as before.
+        /// </summary>
+        private static int FindMemClkIndex(byte[] table, byte[] pattern)
+        {
+            List<int> candidates = new List<int>();
+            for (int found = Utils.FindSequence(table, 0, pattern);
+                 found != -1;
+                 found = Utils.FindSequence(table, found + 1, pattern))
+            {
+                candidates.Add(found);
+            }
+
+            if (candidates.Count == 0)
+                return -1;
+
+            for (int i = candidates.Count - 1; i >= 0; i--)
+            {
+                if (LooksLikeTimingBlock(table, candidates[i]))
+                    return candidates[i];
+            }
+
+            Debug.WriteLine("AOD: no MemClk occurrence is followed by plausible timings, using the last one.");
+            return candidates[candidates.Count - 1];
+        }
+
+        private static bool LooksLikeTimingBlock(byte[] table, int index)
+        {
+            if (index < 0 || index + 4 * (MemClkAnchorFields + 1) > table.Length)
+                return false;
+
+            // MemClk is a 32-bit field holding a 16-bit value
+            if (table[index + 2] != 0 || table[index + 3] != 0)
+                return false;
+
+            for (int field = 1; field <= MemClkAnchorFields; field++)
+            {
+                uint value = BitConverter.ToUInt32(table, index + field * 4);
+                if (value == 0 || value > MemClkAnchorMaxValue)
+                    return false;
+            }
+
+            return true;
+        }
+
         // TODO: Make generic for all CPUs
         private BaseDictionary GetBaseDictionaryByFrequency()
         {
@@ -250,7 +300,7 @@ namespace ZenStates.Core.Hardware.Aod
                     mclk = mclk * 4;
                 }
 
-                var tableIndex = Utils.FindLastSequence(this.Table.RawAodTable, 0, Utils.ToBytes2(mclk));
+                var tableIndex = FindMemClkIndex(this.Table.RawAodTable, Utils.ToBytes2(mclk));
                 if (tableIndex > -1)
                 {
                     return new BaseDictionary()
@@ -380,6 +430,10 @@ namespace ZenStates.Core.Hardware.Aod
 
                         if (patchLevel > 0xB404022)
                         {
+                            // BIOSes with the RMP fields have the processor ODT / drive strength block at +144,
+                            // those without at +132, where it is also shorter
+                            int odt = FindOdtBlockStart(lastOffset, new[] { 144, 132 }, 132);
+
                             dict = new Dictionary<string, int>(baseDictionary.Dict)
                             {
                                 { "RttNomWr", lastOffset + 4 },
@@ -393,40 +447,39 @@ namespace ZenStates.Core.Hardware.Aod
                                 { "MemVpp", lastOffset + 64 },
                                 { "ApuVddio", lastOffset + 68 },
 
-                                { "ProcOdt", lastOffset + 144 },
-                                { "ProcOdtPullUp", lastOffset + 144 },
-                                { "ProcOdtPullDown", lastOffset + 148 },
-                                { "DramDataDrvStren", lastOffset + 152 },
-                                { "DramDqDsPullUp", lastOffset + 152 },
-                                { "DramDqDsPullDown", lastOffset + 156 },
-                                { "ProcCsDs", lastOffset + 160 },
-                                { "ProcCkDs", lastOffset + 164 },
-                                { "ProcDataDrvStren", lastOffset + 168 },
-                                { "ProcDqDsPullUp", lastOffset + 168 },
-                                { "ProcDqDsPullDown", lastOffset +  172 },
+                                { "ProcOdt", odt },
+                                { "ProcOdtPullUp", odt },
+                                { "ProcOdtPullDown", odt + 4 },
+                                { "DramDataDrvStren", odt + 8 },
+                                { "DramDqDsPullUp", odt + 8 },
                             };
 
-                            // Why?
-                            //if ((isMDie && !hasRMP) || (isDR && capacityGB >= 32))
-                            if (!hasRMP)
+                            if (odt == lastOffset + 132)
                             {
-                                dict["ProcOdt"] = lastOffset + 132;
-                                dict["ProcOdtPullUp"] = lastOffset + 132;
-                                dict["ProcOdtPullDown"] = lastOffset + 136;
-                                dict["DramDataDrvStren"] = lastOffset + 140;
-                                dict["DramDqDsPullUp"] = lastOffset + 140;
-                                dict["DramDqDsPullDown"] = lastOffset + 140;
-                                dict["ProcCsDs"] = lastOffset + 144;
-                                dict["ProcCkDs"] = lastOffset + 148;
-                                dict["ProcDataDrvStren"] = lastOffset + 152;
-                                dict["ProcDqDsPullUp"] = lastOffset + 152;
-                                dict["ProcDqDsPullDown"] = lastOffset + 156;
+                                dict["DramDqDsPullDown"] = odt + 8;
+                                dict["ProcCsDs"] = odt + 12;
+                                dict["ProcCkDs"] = odt + 16;
+                                dict["ProcDataDrvStren"] = odt + 20;
+                                dict["ProcDqDsPullUp"] = odt + 20;
+                                dict["ProcDqDsPullDown"] = odt + 24;
+                            }
+                            else
+                            {
+                                dict["DramDqDsPullDown"] = odt + 12;
+                                dict["ProcCsDs"] = odt + 16;
+                                dict["ProcCkDs"] = odt + 20;
+                                dict["ProcDataDrvStren"] = odt + 24;
+                                dict["ProcDqDsPullUp"] = odt + 24;
+                                dict["ProcDqDsPullDown"] = odt + 28;
                             }
 
                             return dict;
                         }
                         else
                         {
+                            // The block is at +136 in BIOSes without the RMP fields, at +144 or +148 in those with them
+                            int odt = FindOdtBlockStart(lastOffset, new[] { 136, 144, 148 }, 148);
+
                             dict = new Dictionary<string, int>(baseDictionary.Dict)
                             {
                                 { "ProcDataDrvStren", lastOffset + 4 },
@@ -442,21 +495,11 @@ namespace ZenStates.Core.Hardware.Aod
                                 { "MemVpp", lastOffset + 68 },
                                 { "ApuVddio", lastOffset + 72 },
 
-                                { "ProcOdt", lastOffset + 136 },
-                                { "ProcOdtPullUp", lastOffset + 136 },
-                                { "ProcOdtPullDown", lastOffset + 140 },
-                                { "DramDataDrvStren", lastOffset + 144 }
+                                { "ProcOdt", odt },
+                                { "ProcOdtPullUp", odt },
+                                { "ProcOdtPullDown", odt + 4 },
+                                { "DramDataDrvStren", odt + 8 }
                             };
-
-
-                            //if (isMDie && hasRMP)
-                            if (!hasRMP)
-                            {
-                                dict["ProcOdt"] = lastOffset + 148;
-                                dict["ProcOdtPullUp"] = lastOffset + 148;
-                                dict["ProcOdtPullDown"] = lastOffset + 152;
-                                dict["DramDataDrvStren"] = lastOffset + 156;
-                            }
 
                             return dict;
                         }
@@ -466,6 +509,69 @@ namespace ZenStates.Core.Hardware.Aod
                 default:
                     return AodDictionaries.AodDataDictionaryV1;
             }
+        }
+
+        // The processor ODT / drive strength block: the encoded fields at their offsets from its start (ProcOdt,
+        // ProcOdtPullDown, DramDataDrvStren, DramDqDsPullDown, ProcCsDs, ProcCkDs), which are the same in every layout
+        private const int OdtBlockSize = 24;
+
+        /// <summary>
+        /// Finds where the processor ODT / drive strength block starts. Its place depends on the BIOS: the RMP (Ryzen
+        /// memory profile) fields, present in some, move it, and AGESA versions differ too. The table itself says
+        /// which: the block is read at each candidate offset (from <paramref name="lastOffset"/>) and scored by how many
+        /// of its values are valid encoded values, the same ones they are decoded with, nonzero values counting double
+        /// as zero is valid in all of them. A wrong offset lands on other fields, which are rarely valid together.
+        /// <paramref name="fallback"/> is used when no candidate scores best on its own.
+        /// </summary>
+        private int FindOdtBlockStart(int lastOffset, int[] candidates, int fallback)
+        {
+            byte[] table = this.Table.RawAodTable;
+            if (table == null)
+                return lastOffset + fallback;
+
+            int best = -1;
+            int bestScore = -1;
+            bool unique = false;
+            foreach (int candidate in candidates)
+            {
+                int score = ScoreOdtBlock(table, lastOffset + candidate);
+                Debug.WriteLine($"AOD: ODT block at +{candidate} scores {score}");
+                if (score > bestScore)
+                {
+                    best = candidate;
+                    bestScore = score;
+                    unique = true;
+                }
+                else if (score == bestScore)
+                {
+                    unique = false;
+                }
+            }
+
+            return lastOffset + (unique && bestScore > 0 ? best : fallback);
+        }
+
+        // -1 when the block doesn't fit in the table
+        private static int ScoreOdtBlock(byte[] table, int start)
+        {
+            if (start < 0 || start + OdtBlockSize > table.Length)
+                return -1;
+
+            return ScoreValue(EncodedValueDictionaries.ProcOdtDict, table, start)
+                + ScoreValue(EncodedValueDictionaries.ProcOdtDict, table, start + 4)
+                + ScoreValue(EncodedValueDictionaries.DramDataDrvStrenDict, table, start + 8)
+                + ScoreValue(EncodedValueDictionaries.DramDataDrvStrenDict, table, start + 12)
+                + ScoreValue(EncodedValueDictionaries.ProcImpedanceDict, table, start + 16)
+                + ScoreValue(EncodedValueDictionaries.ProcImpedanceDict, table, start + 20);
+        }
+
+        private static int ScoreValue(Dictionary<int, string> dictionary, byte[] table, int offset)
+        {
+            int value = BitConverter.ToInt32(table, offset);
+            if (!dictionary.ContainsKey(value))
+                return 0;
+
+            return value == 0 ? 1 : 2;
         }
 
         public string GetReport()

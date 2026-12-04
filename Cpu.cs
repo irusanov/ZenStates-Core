@@ -16,7 +16,6 @@ using ZenStates.Core.Hardware.DRAM;
 using ZenStates.Core.OHWM;
 using ZenStates.Core.Hardware.Smu.Commands;
 using ZenStates.Core.Hardware;
-using ZenStates.Core.Hardware.MutexLock;
 using ZenStates.Core.Hardware.Apob;
 using ZenStates.Core.Hardware.Aod;
 using ZenStates.Core.Hardware.Smu;
@@ -27,6 +26,7 @@ namespace ZenStates.Core
     {
         private readonly AmdFamily17 _pawnAmd;
         private readonly RyzenSmu _pawnRyzenSmu;
+        private ApobDriverBase _apobDriver;
         private readonly SmbusDriverBase _smbusPiix4;
         private readonly LpcIO _lpcIO;
         private bool disposedValue;
@@ -43,6 +43,11 @@ namespace ZenStates.Core
         public readonly Version Version = Assembly.GetExecutingAssembly().GetName().Version;
 
         public RyzenSmu RyzenSmu => _pawnRyzenSmu;
+
+        /// <summary>
+        /// The driver that read the APOB (<see cref="CoreOptions.ApobDriver"/>), null when none was available.
+        /// </summary>
+        public ApobDriverBase ApobDriver => _apobDriver;
 
         public enum Family
         {
@@ -184,6 +189,12 @@ namespace ZenStates.Core
 
         public readonly IODriver io;
         private readonly Mmio mmio;
+
+        /// <summary>
+        /// The reference clock: the clock generator registers, setting BCLK and the measured CPU and memory side clocks.
+        /// Null when the core could not start.
+        /// </summary>
+        public readonly Bclk bclk;
         public readonly CPUInfo info;
         public readonly SystemInfo systemInfo;
         public readonly SMU smu;
@@ -212,6 +223,12 @@ namespace ZenStates.Core
 
             public string Subsystem { get; }
             public Exception Exception { get; }
+
+            /// <summary>The <see cref="CoreStatus"/> of <see cref="Exception"/>; <see cref="CoreStatus.None"/> when it has none.</summary>
+            public CoreStatus Status
+            {
+                get { return CoreException.GetStatus(Exception); }
+            }
 
             public override string ToString()
             {
@@ -412,7 +429,15 @@ namespace ZenStates.Core
             if (Opcode.Cpuid(0x00000001, 0, out uint eax, out uint ebx, out uint ecx, out uint edx))
                 topology.logicalCores = Utils.GetBits(ebx, 16, 8);
             else
-                throw new ApplicationException(InitializationExceptionText);
+                throw new CoreException(CoreStatus.CpuInitFailed, InitializationExceptionText);
+
+            // The count above is 8 bits wide and reads 0 on a 256-thread package. Fn8000_0008 ECX[7:0] (NC) is the
+            // thread count minus one, so it still holds 255 there.
+            if (topology.logicalCores == 0 &&
+                Opcode.Cpuid(0x80000008, 0, out _, out _, out uint threadInfo, out _))
+            {
+                topology.logicalCores = (threadInfo & 0xFF) + 1;
+            }
 
             if (Opcode.Cpuid(0x8000001E, 0, out eax, out ebx, out ecx, out edx))
             {
@@ -427,7 +452,7 @@ namespace ZenStates.Core
             }
             else
             {
-                throw new ApplicationException(InitializationExceptionText);
+                throw new CoreException(CoreStatus.CpuInitFailed, InitializationExceptionText);
             }
 
             try
@@ -649,7 +674,7 @@ namespace ZenStates.Core
 #endif
             if (!PawnIo.PawnIo.IsInstalled)
             {
-                ApplicationException notInstalled = new ApplicationException("PawnIO is not installed.");
+                CoreException notInstalled = new CoreException(CoreStatus.PawnIoNotInstalled, "PawnIO is not installed.");
                 WriteCrashLog(notInstalled, null);
                 throw notInstalled;
             }
@@ -663,9 +688,9 @@ namespace ZenStates.Core
 
                 info.vendor = GetVendor();
                 if (info.vendor != Constants.VENDOR_AMD && info.vendor != Constants.VENDOR_HYGON)
-                    throw new Exception("Not an AMD CPU");
+                    throw new CoreException(CoreStatus.NotAmdCpu, "Not an AMD CPU");
 
-                ReportProgress("CPUID");
+                ReportProgress(CoreInitStage.Cpuid);
                 if (Opcode.Cpuid(0x00000001, 0, out uint eax, out uint ebx, out uint ecx, out uint edx))
                 {
                     info.cpuid = eax;
@@ -678,12 +703,12 @@ namespace ZenStates.Core
                 }
                 else
                 {
-                    throw new ApplicationException(InitializationExceptionText);
+                    throw new CoreException(CoreStatus.CpuInitFailed, InitializationExceptionText);
                 }
 
                 Mutexes.Open();
 
-                ReportProgress("PawnIO modules");
+                ReportProgress(CoreInitStage.PawnIoModules);
                 try
                 {
                     _pawnAmd = new AmdFamily17();
@@ -693,18 +718,18 @@ namespace ZenStates.Core
                 }
                 catch (Exception ex)
                 {
-                    throw new ApplicationException("Error initializing PawnIO AMD module.", ex);
+                    throw new CoreException(CoreStatus.PawnIoAmdModuleInitFailed, "Error initializing PawnIO AMD module.", ex);
                 }
 
                 if (info.family >= Family.FAMILY_17H && !_pawnAmd.IsLoaded)
                 {
-                    throw new ApplicationException(
+                    throw new CoreException(CoreStatus.PawnIoSmnModuleNotLoaded,
                         "PawnIO Ryzen SMN module could not be loaded. Make sure the PawnIO driver is installed and running, and that the application runs as administrator.");
                 }
 
                 if (!_pawnRyzenSmu.IsLoaded)
                 {
-                    throw new ApplicationException(
+                    throw new CoreException(CoreStatus.PawnIoSmuModuleNotLoaded,
                         "PawnIO Ryzen SMU module could not be loaded. Make sure the PawnIO driver is installed and running, and that the application runs as administrator.");
                 }
 
@@ -725,7 +750,7 @@ namespace ZenStates.Core
                 {
                     info.packageType = (PackageType)(ebx >> 28);
                     info.codeName = GetCodeName(info);
-                    ReportProgress("SMU");
+                    ReportProgress(CoreInitStage.Smu);
                     SMU.SetRyzenSmu(_pawnRyzenSmu);
                     smu = GetMaintainedSettings.GetByType(info.codeName);
                     smu.Hsmp.Init(this);
@@ -743,10 +768,11 @@ namespace ZenStates.Core
                 }
                 else
                 {
-                    throw new ApplicationException(InitializationExceptionText);
+                    throw new CoreException(CoreStatus.CpuInitFailed, InitializationExceptionText);
                 }
 
-                mmio = new Mmio(info.family);
+                mmio = new Mmio();
+                bclk = new Bclk(this, mmio);
             }
             catch (Exception ex)
             {
@@ -756,7 +782,7 @@ namespace ZenStates.Core
             }
 
             // Non-critical block
-            ReportProgress("CPU topology");
+            ReportProgress(CoreInitStage.CpuTopology);
             try
             {
                 info.topology = GetCpuTopology(info.family, info.codeName, info.model);
@@ -766,7 +792,7 @@ namespace ZenStates.Core
                 RecordError(errors, ex, "CPU topology");
             }
 
-            ReportProgress("Memory configuration");
+            ReportProgress(CoreInitStage.MemoryConfiguration);
             try
             {
                 memoryConfig = new MemoryConfig(this);
@@ -774,6 +800,24 @@ namespace ZenStates.Core
             catch (Exception ex)
             {
                 RecordError(errors, ex, "MemoryConfig");
+            }
+
+            // Both initial measurements (memory side, then CPU side) run on the background thread, so the rest of the
+            // start does not wait for them; it then measures again periodically, as tools can change BCLK while running.
+            // Needs the memory clock ratio from above. Until the memory side value is there, MCLK, FCLK, UCLK and the
+            // timings in ns use the PLL register or 100 MHz; when it arrives the power table clocks are corrected and
+            // Bclk.MemoryBclkChanged is raised.
+            if (Options.MeasureMemoryBclk && bclk != null)
+            {
+                ReportProgress(CoreInitStage.Bclk);
+                try
+                {
+                    bclk.StartBackgroundMeasurement(true);
+                }
+                catch (Exception ex)
+                {
+                    RecordError(errors, ex, "BCLK");
+                }
             }
 
             try
@@ -786,7 +830,7 @@ namespace ZenStates.Core
                 RecordError(errors, ex, "Patch level/SVI2");
             }
 
-            ReportProgress("AOD");
+            ReportProgress(CoreInitStage.Aod);
             try
             {
                 info.aod = new AOD(io, this);
@@ -796,10 +840,25 @@ namespace ZenStates.Core
                 RecordError(errors, ex, "AOD");
             }
 
-            ReportProgress("APOB");
+            ReportProgress(CoreInitStage.Apob);
             try
             {
-                info.apob = new Apob(info, memoryConfig);
+                // TOP_MEM limits the InpOut lookup to DRAM; the PawnIO module reads it itself
+                ulong topMem = 0;
+                try
+                {
+                    uint topMemLow = 0, topMemHigh = 0;
+                    if (ReadMsr(0xC001001A, ref topMemLow, ref topMemHigh))
+                        topMem = ((ulong)topMemHigh << 32) | topMemLow;
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("TOP_MEM: " + ex.Message);
+                }
+
+                // Optional: without a driver only the APOB is unavailable, and Apob.ErrorReason says why
+                _apobDriver = ApobProvider.Create(Options.ApobDriver, topMem);
+                info.apob = new Apob(info, memoryConfig, _apobDriver);
 
                 // Soldered LPDDR5 has no SPD device; the APOB keeps the copy the BIOS used
                 memoryConfig?.UseApobSpd(info.apob.DimmSpd);
@@ -809,17 +868,37 @@ namespace ZenStates.Core
                 RecordError(errors, ex, "APOB");
             }
 
-            ReportProgress("System info");
+            ReportProgress(CoreInitStage.SystemInfo);
             try
             {
                 systemInfo = new SystemInfo(info, smu, GetAgesaVersion());
+
+                // The measured reference clocks, shown as a sensor group named after the CPU
+                if (bclk != null && bclk.IsAvailable)
+                    systemInfo.AddHardware(new BclkHardware(bclk, info.cpuName));
             }
             catch (Exception ex)
             {
                 RecordError(errors, ex, "SystemInfo");
             }
 
-            ReportProgress("Power table");
+#if !NATIVE_AOT
+            // The ASUS WMI sensors use System.Management, which Native AOT can't run
+            if (systemInfo != null && Options.Wmi.Enabled != false)
+            {
+                ReportProgress(CoreInitStage.AsusWmi);
+                try
+                {
+                    systemInfo.AddHardware(AsusWmiHardware.TryCreate());
+                }
+                catch (Exception ex)
+                {
+                    RecordError(errors, ex, "ASUS WMI");
+                }
+            }
+#endif
+
+            ReportProgress(CoreInitStage.PowerTable);
             try
             {
                 powerTable = new PowerTable(_pawnRyzenSmu, info.codeName);
@@ -830,7 +909,7 @@ namespace ZenStates.Core
                 RecordError(errors, ex, "PowerTable");
             }
 
-            ReportProgress("SMU test");
+            ReportProgress(CoreInitStage.SmuTest);
             try
             {
                 if (!SendTestMessage())
@@ -855,15 +934,18 @@ namespace ZenStates.Core
             Status = errors.Count > 0 ? IODriver.LibStatus.PARTIALLY_OK : IODriver.LibStatus.OK;
         }
 
-        private void ReportProgress(string stage)
+        private void ReportProgress(CoreInitStage stage, string detail = null)
         {
-            Action<string> callback = Options?.InitProgress;
+            if (Options == null || !Options.VerboseProgress)
+                return;
+
+            InitProgressHandler callback = Options.InitProgress;
             if (callback == null)
                 return;
 
             try
             {
-                callback(stage);
+                callback(stage, detail);
             }
             catch (Exception ex)
             {
@@ -963,7 +1045,8 @@ namespace ZenStates.Core
             {
                 try
                 {
-                    return _pawnAmd.ReadSmnNoLock(addr, out data);
+                    if (_pawnAmd.ReadSmnNoLock(addr, out data))
+                        return true;
                 }
                 catch (Exception ex)
                 {
@@ -975,11 +1058,22 @@ namespace ZenStates.Core
             return false;
         }
 
+        /// <returns>False when the read failed or the PCI bus lock timed out; <paramref name="data"/> is then 0.</returns>
         public bool ReadDwordEx(uint addr, ref uint data, int maxRetries = 10)
         {
-            using (new PciBusLock())
+            if (!Mutexes.WaitPciBus(5000))
+            {
+                data = 0;
+                return false;
+            }
+
+            try
             {
                 return ReadDwordExNoLock(addr, ref data, maxRetries);
+            }
+            finally
+            {
+                Mutexes.ReleasePciBus();
             }
         }
 
@@ -991,14 +1085,26 @@ namespace ZenStates.Core
             if (!Mutexes.WaitPciBus(5000))
                 return false;
 
+            if (maxRetries < 1)
+                maxRetries = 1;
+
             try
             {
-                io.DlPortWritePortUlong(0x0CF8, addr);
-                data = unchecked((uint)(io.DlPortReadPortUlong(0x0CFC)));
-                return true;
-            }
-            catch
-            {
+                // Port I/O reports no status, so only an exception from the driver counts as a failed attempt
+                for (int retry = 0; retry < maxRetries; retry++)
+                {
+                    try
+                    {
+                        io.DlPortWritePortUlong(0x0CF8, addr);
+                        data = unchecked((uint)(io.DlPortReadPortUlong(0x0CFC)));
+                        return true;
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine($"IoReadDwordEx(0x{addr:X8}) attempt {retry + 1} threw: {ex.Message}");
+                    }
+                }
+
                 return false;
             }
             finally
@@ -1020,19 +1126,54 @@ namespace ZenStates.Core
             return ReadDwordExNoLock(addr, ref data, maxRetries);
         }
 
+        /// <returns>The value read, or 0 when the read failed or the PCI bus lock timed out.</returns>
         public uint ReadDword(uint addr, int maxRetries = 10)
         {
-            using (new PciBusLock())
+            if (!Mutexes.WaitPciBus(5000))
+                return 0;
+
+            try
             {
                 return ReadDwordNoLock(addr, maxRetries);
             }
+            finally
+            {
+                Mutexes.ReleasePciBus();
+            }
         }
 
+        /// <summary>
+        /// Writes an SMU register without taking the PCI bus lock: for a caller that already holds it
+        /// (<see cref="Mutexes.WaitPciBus"/>) around a sequence of reads and writes that must not be interrupted.
+        /// </summary>
+        /// <returns>False when the write failed on every attempt.</returns>
+        public bool WriteDwordExNoLock(uint addr, uint data, int maxRetries = 10)
+        {
+            if (maxRetries < 1)
+                maxRetries = 1;
+
+            for (int retry = 0; retry < maxRetries; retry++)
+            {
+                if (_pawnRyzenSmu.SmuWriteRegNoLock(addr, data))
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <returns>False when the write failed on every attempt or the PCI bus lock timed out.</returns>
         public bool WriteDwordEx(uint addr, uint data, int maxRetries = 10)
         {
-            using (new PciBusLock())
+            if (!Mutexes.WaitPciBus(5000))
+                return false;
+
+            try
             {
-                return _pawnRyzenSmu.SmuWriteRegNoLock(addr, data);
+                return WriteDwordExNoLock(addr, data, maxRetries);
+            }
+            finally
+            {
+                Mutexes.ReleasePciBus();
             }
         }
 
@@ -1119,6 +1260,9 @@ namespace ZenStates.Core
             return Opcode.Cpuid(index, 0, out eax, out ebx, out ecx, out edx);
         }
 
+        /// <summary>The PawnIO AMDFamily17 module (MSR and SMN access) is loaded.</summary>
+        internal bool IsAmdModuleLoaded => _pawnAmd != null && _pawnAmd.IsLoaded;
+
         public bool ReadMsr(uint index, ref uint eax, ref uint edx)
         {
             return _pawnAmd.ReadMsr(index, out eax, out edx);
@@ -1129,16 +1273,37 @@ namespace ZenStates.Core
             return _pawnAmd.ReadMsrTx(index, out eax, out edx, affinity);
         }
 
+        /// <summary>
+        /// Writes an MSR on every logical processor. When the write fails on one of them, the processors already
+        /// written get their previous value back (where it could be read), so they are not left with different values.
+        /// </summary>
+        /// <returns>True when every logical processor took the value.</returns>
         public bool WriteMsr(uint msr, uint eax, uint edx)
         {
-            bool res = true;
+            int count = (int)info.topology.logicalCores;
+            uint[] previousEax = new uint[count];
+            uint[] previousEdx = new uint[count];
+            bool[] previousKnown = new bool[count];
 
-            for (var i = 0; i < info.topology.logicalCores; i++)
+            for (int i = 0; i < count; i++)
             {
-                res &= _pawnAmd.WriteMsrTx(msr, eax, edx, GroupAffinity.ForLogicalProcessor(i));
+                GroupAffinity affinity = GroupAffinity.ForLogicalProcessor(i);
+                previousKnown[i] = _pawnAmd.ReadMsrTx(msr, out previousEax[i], out previousEdx[i], affinity);
+
+                if (_pawnAmd.WriteMsrTx(msr, eax, edx, affinity))
+                    continue;
+
+                Debug.WriteLine($"WriteMsr(0x{msr:X8}) failed on logical processor {i}, restoring the ones already written.");
+                for (int j = i - 1; j >= 0; j--)
+                {
+                    if (previousKnown[j])
+                        _pawnAmd.WriteMsrTx(msr, previousEax[j], previousEdx[j], GroupAffinity.ForLogicalProcessor(j));
+                }
+
+                return false;
             }
 
-            return res;
+            return true;
         }
 
         //public void WriteIoPort(uint port, byte value) => Ring0.WriteIoPort(port, value);
@@ -1550,11 +1715,126 @@ namespace ZenStates.Core
 
         public uint GetSmuVersion() => _pawnRyzenSmu.GetSmuVersion();
 
-        public double? GetBclk() => mmio?.GetBclk() ?? null;
+        /// <summary>
+        /// Writes an SMN register through InpOut: the SMN index / data pair of D0F0 (0x60 / 0x64) in the memory-mapped
+        /// PCI configuration space (ECAM, base from the ACPI MCFG table). The legacy 0xCF8 / 0xCFC ports do not work
+        /// through InpOut. For registers the PawnIO modules do not allow writing. Takes the PCI bus lock and puts the
+        /// SMN index back. False when InpOut is not loaded, there is no ECAM range, D0F0 is not an AMD device or the
+        /// lock timed out.
+        /// </summary>
+        public bool IoWriteSmn(uint address, uint value) => TryIoWriteSmn(address, value, out _);
 
-        public Mmio.ClkGen GetStrapStatus() => mmio?.GetStrapStatus() ?? Mmio.ClkGen.ERROR;
+        /// <summary>Reads an SMN register the same way as <see cref="IoWriteSmn"/>, through InpOut and ECAM.</summary>
+        public bool IoReadSmn(uint address, out uint value) => TryIoReadSmn(address, out value, out _);
 
-        public bool SetBclk(double blck) => mmio?.SetBclk(blck) ?? false;
+        private const uint SMN_INDEX_REG = 0x60;
+        private const uint SMN_DATA_REG = 0x64;
+
+        // ECAM base of segment 0, bus 0; 0 not looked up yet, ulong.MaxValue when there is none
+        private ulong _ecamBase;
+
+        internal bool TryIoWriteSmn(uint address, uint value, out string error)
+        {
+            uint unused = 0;
+            return IoSmnAccess(address, true, value, ref unused, out error);
+        }
+
+        internal bool TryIoReadSmn(uint address, out uint value, out string error)
+        {
+            value = 0;
+            return IoSmnAccess(address, false, 0, ref value, out error);
+        }
+
+        private ulong GetEcamBase()
+        {
+            if (_ecamBase == 0)
+            {
+                ulong ecam = 0;
+                try
+                {
+                    byte[] mcfg = OHWM.FirmwareTable.GetTable(OHWM.FirmwareTable.Provider.ACPI, "MCFG");
+                    ecam = ApobInpOutLocator.EcamBaseFromMcfg(mcfg, null);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"GetEcamBase: {ex.Message}");
+                }
+
+                _ecamBase = ecam != 0 ? ecam : ulong.MaxValue;
+            }
+
+            return _ecamBase == ulong.MaxValue ? 0 : _ecamBase;
+        }
+
+        private bool IoSmnAccess(uint address, bool write, uint value, ref uint read, out string error)
+        {
+            error = null;
+
+            if (io == null || !io.IsInpOutDriverOpen())
+            {
+                error = "InpOut is not loaded";
+                return false;
+            }
+
+            // D0F0 is the first function of the range
+            ulong d0f0 = GetEcamBase();
+            if (d0f0 == 0)
+            {
+                error = "no ECAM range in the ACPI MCFG table";
+                return false;
+            }
+
+            if (!Mutexes.WaitPciBus(5000))
+            {
+                error = "the PCI bus lock timed out";
+                return false;
+            }
+
+            try
+            {
+                if (!io.GetPhysLong((UIntPtr)d0f0, out uint id) || (id & 0xFFFF) != 0x1022)
+                {
+                    error = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "D0F0 at ECAM 0x{0:X} reads 0x{1:X8}, not an AMD host bridge", d0f0, id);
+                    return false;
+                }
+
+                if (!io.GetPhysLong((UIntPtr)(d0f0 + SMN_INDEX_REG), out uint savedIndex))
+                    savedIndex = 0;
+
+                try
+                {
+                    if (!io.SetPhysLong((UIntPtr)(d0f0 + SMN_INDEX_REG), address))
+                    {
+                        error = "the SMN index write failed";
+                        return false;
+                    }
+
+                    bool ok = write
+                        ? io.SetPhysLong((UIntPtr)(d0f0 + SMN_DATA_REG), value)
+                        : io.GetPhysLong((UIntPtr)(d0f0 + SMN_DATA_REG), out read);
+
+                    if (!ok)
+                        error = write ? "the SMN data write failed" : "the SMN data read failed";
+
+                    return ok;
+                }
+                finally
+                {
+                    io.SetPhysLong((UIntPtr)(d0f0 + SMN_INDEX_REG), savedIndex);
+                }
+            }
+            catch (Exception ex)
+            {
+                error = ex.GetType().Name + ": " + ex.Message;
+                Debug.WriteLine($"IoSmnAccess(0x{address:X8}) threw: {ex.Message}");
+                return false;
+            }
+            finally
+            {
+                Mutexes.ReleasePciBus();
+            }
+        }
 
         public SMU.Status TransferTableToDram() => new TransferTableToDram(smu).Execute().status;
 
@@ -1609,11 +1889,11 @@ namespace ZenStates.Core
             return status;
         }
 
-        public SMU.Status SetSlowTime(uint arg = 0U) => new SetSmuLimit(smu)
+        public SMU.Status SetSlowTime(uint arg = 0U) => new SetPowerLimitTime(smu)
             .Execute(smu.Rsmu.SMU_MSG_SetSlowTime,
                 smu.Mp1Smu.SMU_MSG_SetSlowTime, arg).status;
 
-        public SMU.Status SetStapmTime(uint arg = 0U) => new SetSmuLimit(smu)
+        public SMU.Status SetStapmTime(uint arg = 0U) => new SetPowerLimitTime(smu)
             .Execute(smu.Rsmu.SMU_MSG_SetStapmTime,
                 smu.Mp1Smu.SMU_MSG_SetStapmTime, arg).status;
 
@@ -1875,8 +2155,9 @@ namespace ZenStates.Core
             return true;
         }
 
+        // Core slots in a CCX, as MakeCoreMask numbers them: 4 up to family 17h (Zen to Zen 2), 8 from family 19h on.
         public bool SetFrequencyCCX(uint mask, uint frequency) =>
-            SetFrequencyMultipleCores(mask, frequency, 8/*SI.NumCoresInCCX*/);
+            SetFrequencyMultipleCores(mask, frequency, info.family > Family.FAMILY_17H ? 8 : 4);
 
         public bool SetFrequencyCCD(uint mask, uint frequency)
         {
@@ -2073,29 +2354,32 @@ namespace ZenStates.Core
 
         private string GetAgesaVersion()
         {
-            if (io == null)
+            // The legacy BIOS region first (the driver is needed to read it); it is empty on UEFI / secure boot
+            // systems, so SMBIOS is the fallback there and when there is no driver
+            if (io != null)
             {
                 try
                 {
-                    return SMBiosSingleton.Instance.Bios.AgesaVersion;
+                    var data = io.ReadMemory(new IntPtr(0xE0000), (int)(0xFFFFF - 0xE0000));
+                    string version = AgesaUtils.ParseVersion(data);
+                    if (!string.IsNullOrEmpty(version))
+                        return version;
                 }
-                catch
+                catch (Exception ex)
                 {
-                    return string.Empty;
+                    Debug.WriteLine($"Could not find AGESA version: {ex.Message}");
                 }
             }
 
             try
             {
-                var data = io.ReadMemory(new IntPtr(0xE0000), (int)(0xFFFFF - 0xE0000));
-                return AgesaUtils.ParseVersion(data);
+                return SMBiosSingleton.Instance.Bios.AgesaVersion ?? string.Empty;
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"Could not find AGESA version: {ex.Message}");
+                Debug.WriteLine($"Could not read AGESA version from SMBIOS: {ex.Message}");
+                return string.Empty;
             }
-
-            return string.Empty;
         }
 
         public MemoryConfig GetMemoryConfig() => memoryConfig;
@@ -2106,8 +2390,19 @@ namespace ZenStates.Core
             {
                 if (disposing)
                 {
+                    // Stops the background clock measurement first, while the drivers are still there
+                    bclk?.Close();
+
+                    // The statics go first: anything still reaching the hardware through Mmio.Instance or
+                    // PowerTable.Instance (BaseDramTimings.Frequency, for one) must not find a live object
+                    // once the drivers below are gone.
+                    mmio?.Close();
+                    powerTable?.Close();
+                    memoryConfig?.Dispose();
+
                     _pawnAmd?.Close();
                     _pawnRyzenSmu?.Dispose();
+                    _apobDriver?.Dispose();
                     _smbusPiix4?.Dispose();
                     _lpcIO?.Close();
                     systemInfo?.Dispose();

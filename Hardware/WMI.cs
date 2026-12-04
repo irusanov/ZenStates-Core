@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Management;
@@ -32,7 +32,7 @@ namespace ZenStates.Core.Hardware
                 using (var sc = new ServiceController("Winmgmt"))
                 {
                     if (sc.Status != ServiceControllerStatus.Running)
-                        throw new ManagementException(@"Windows Management Instrumentation service is not running");
+                        throw new CoreException(CoreStatus.WmiServiceNotRunning, @"Windows Management Instrumentation service is not running");
                 }
 
                 ManagementScope mScope = new ManagementScope(scope);
@@ -41,9 +41,9 @@ namespace ZenStates.Core.Hardware
                 if (mScope.IsConnected)
                     return mScope;
                 else
-                    throw new ManagementException($@"Failed to connect to {scope}");
+                    throw new CoreException(CoreStatus.WmiConnectFailed, $@"Failed to connect to {scope}", scope);
             }
-            catch (ManagementException ex)
+            catch (Exception ex) when (ex is ManagementException || ex is CoreException)
             {
                 Debug.WriteLine(string.Format("WMI: {0}", ex.Message));
                 throw;
@@ -185,6 +185,11 @@ namespace ZenStates.Core.Hardware
             {
                 return null;
             }
+            catch (System.Runtime.InteropServices.COMException ex)
+            {
+                Debug.WriteLine(ex.Message);
+                return null;
+            }
         }
 
         public static ManagementBaseObject InvokeMethodAndGetValue(ManagementObject mo, string methodName, string propName,
@@ -192,8 +197,10 @@ namespace ZenStates.Core.Hardware
         {
             try
             {
-                ManagementBaseObject outParams = InvokeMethod(mo, methodName, inParamName, arg);
-                return (ManagementBaseObject)outParams?.Properties[propName].Value;
+                using (ManagementBaseObject outParams = InvokeMethod(mo, methodName, inParamName, arg))
+                {
+                    return (ManagementBaseObject)outParams?.Properties[propName].Value;
+                }
             }
             catch (Exception ex)
             {

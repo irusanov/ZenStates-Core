@@ -101,7 +101,7 @@ namespace ZenStates.Core.PawnIo
                 using (Stream stream = assembly.GetManifestResourceStream(resourceName))
                 {
                     if (stream == null)
-                        throw new InvalidOperationException($"Embedded resource '{resourceName}' not found in assembly '{assembly.FullName}'.");
+                        throw new CoreException(CoreStatus.PawnIoResourceNotFound, $"Embedded resource '{resourceName}' not found in assembly '{assembly.FullName}'.", resourceName);
 
                     using (MemoryStream memory = new MemoryStream())
                     {
@@ -132,7 +132,7 @@ namespace ZenStates.Core.PawnIo
         public static PawnIo LoadModuleFromFile(string filePath)
         {
             if (!File.Exists(filePath))
-                throw new FileNotFoundException(@"PawnIO module not found.", filePath);
+                throw new CoreException(CoreStatus.PawnIoModuleFileNotFound, @"PawnIO module not found.", filePath);
 
             IntPtr handle = CreateFile(@"\\?\GLOBALROOT\Device\PawnIO", FileAccess.GENERIC_READ | FileAccess.GENERIC_WRITE, 0x00000003, IntPtr.Zero, CreationDisposition.OPEN_EXISTING, FileAttributes.None, IntPtr.Zero);
             if (handle == IntPtr.Zero || handle.ToInt64() == -1)

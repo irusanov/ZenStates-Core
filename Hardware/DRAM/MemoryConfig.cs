@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
 using ZenStates.Core.Drivers;
 using ZenStates.Core.Hardware.DRAM.DDR4.Spd;
 using ZenStates.Core.Hardware.DRAM.DDR4.Thermal;
@@ -8,12 +9,11 @@ using ZenStates.Core.Hardware.DRAM.DDR5.Hub;
 using ZenStates.Core.Hardware.DRAM.DDR5.Pmic;
 using ZenStates.Core.Hardware.DRAM.DDR5.Spd;
 using ZenStates.Core.Hardware.DRAM.DDR5.Thermal;
-using ZenStates.Core.Hardware.Smu.Commands;
 using ZenStates.Core.OHWM;
 
 namespace ZenStates.Core.Hardware.DRAM
 {
-    public class MemoryConfig
+    public class MemoryConfig : IDisposable
     {
         private readonly SmbusDriverBase smbusDriver = SmbusProvider.Instance;
 
@@ -55,8 +55,6 @@ namespace ZenStates.Core.Hardware.DRAM
         public MemType Type { get; protected set; } = MemType.UNKNOWN;
 
         public Capacity TotalCapacity { get; protected set; }
-
-        public bool IsExpoProfileActive { get; protected set; } = false;
 
         public List<KeyValuePair<uint, BaseDramTimings>> Timings { get; protected set; }
 
@@ -166,7 +164,7 @@ namespace ZenStates.Core.Hardware.DRAM
 
             if (!Mutexes.WaitPciBus(5000))
             {
-                throw new TimeoutException("MemoryConfig: Timeout waiting for PCI bus mutex.");
+                throw new CoreException(CoreStatus.PciBusTimeout, "MemoryConfig: Timeout waiting for PCI bus mutex.", 5000);
             }
 
             //var offset = Modules.Count > 0 ? Modules[0].DctOffset : 0;
@@ -191,55 +189,260 @@ namespace ZenStates.Core.Hardware.DRAM
                 Mutexes.ReleasePciBus();
             }
 
-            if (Type == MemType.DDR4)
+            // The SPD, the hub / PMIC telemetry and the DDR4 thermal sensors take hundreds of ms of SMBus traffic.
+            // By default they are read here, so SpdInfo / Ddr4Spd / Ddr4ThermalSensors and the module manufacturers
+            // are complete when the constructor returns. With CoreOptions.SpdLoadInBackground the read runs on a
+            // background thread instead and startup only waits for the UMC registers above; consumers then get
+            // SpdInfoLoaded when the data is in, or wait for it with WaitForSpdInfo.
+            if (Type == MemType.DDR4 || IsSpdSupported)
             {
-                // Module thermal sensors (TSOD); read-only, modules without one are simply listed without data.
-                Dictionary<byte, Ddr4ThermalData> sensors = Ddr4ThermalSensor.ReadAll(smbusDriver);
-                Ddr4ThermalSensors = sensors;
+                if (CoreOptions.Current.SpdLoadInBackground)
+                    StartSpdLoad();
+                else
+                    LoadSpdInfo();
+            }
+            else
+            {
+                MarkSpdLoaded();
+            }
+        }
 
-                // Only the SPD bytes needed at startup; the SPD window reads the rest
-                Dictionary<byte, Ddr4SpdInfo> ddr4Info = Ddr4SpdReader.ReadInitInfoAll();
-                LinkDdr4ThermalSensors(ddr4Info);
-                Ddr4Spd = ddr4Info;
+        // ---------------------------------------------------------------- background SPD load
 
-                var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                foreach (Ddr4SpdInfo entry in ddr4Info.Values)
+        // Set once the background SPD load has finished (or there is nothing to load).
+        private readonly ManualResetEvent spdLoaded = new ManualResetEvent(false);
+
+        private readonly object spdEventLock = new object();
+        private EventHandler spdInfoLoadedHandlers;
+
+        // Set by Dispose under spdEventLock: spdLoaded is neither signalled nor subscribed to after that.
+        private bool spdDisposed;
+
+        /// <summary>
+        /// Raised once the startup SPD read is done: <see cref="SpdInfo"/> / <see cref="Ddr4Spd"/>, the DDR4 thermal
+        /// sensors and the module manufacturers from the SPD are then available. Also raised when it failed (the data is
+        /// then empty). With <see cref="CoreOptions.SpdLoadInBackground"/> it is raised on the loading thread, so handlers
+        /// must not block and must marshal to the UI thread as needed. Subscribing does not replay an event that has
+        /// already been raised, so a subscriber that may be late checks <see cref="IsSpdInfoLoaded"/> itself.
+        /// </summary>
+        public event EventHandler SpdInfoLoaded
+        {
+            add
+            {
+                if (value == null)
+                    return;
+
+                lock (spdEventLock)
                 {
-                    if (entry != null && entry.IsValid)
-                        AddModuleManufacturer(names, entry.ModulePartNumber, entry.ModuleManufacturer);
+                    if (spdDisposed)
+                        return;
+
+                    spdInfoLoadedHandlers += value;
                 }
-                UpdateModuleManufacturers(names);
-                return;
             }
-
-            if (Type != MemType.DDR5 && Type != MemType.LPDDR5)
-                return;
-
-            // Only read partial info needed for initialization as reading whole SPD data is expensive
-            Dictionary<byte, Ddr5SpdInfo> ddr5Info = Ddr5SpdReader.ReadInitInfoAll();
-            SpdInfo = ddr5Info;
-
-            var ddr5Names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var spdEntry in ddr5Info.Values)
+            remove
             {
-                if (spdEntry != null && spdEntry.IsValid)
-                    AddModuleManufacturer(ddr5Names, spdEntry.ModulePartNumber, spdEntry.ModuleManufacturer);
+                lock (spdEventLock)
+                {
+                    spdInfoLoadedHandlers -= value;
+                }
             }
-            UpdateModuleManufacturers(ddr5Names);
+        }
 
-            // Should not need a try/catch here, but just in case
-            // The command is largely untested and may not return a valid result for all platforms
+        // Marks the startup SPD read as done and calls the handlers added so far. Later ones are called when added.
+        private void MarkSpdLoaded()
+        {
+            EventHandler handlers;
+            lock (spdEventLock)
+            {
+                if (spdDisposed)
+                    return;
+
+                spdLoaded.Set();
+                handlers = spdInfoLoadedHandlers;
+                spdInfoLoadedHandlers = null;
+            }
+
+            RaiseSpdInfoLoaded(handlers);
+        }
+
+        private void RaiseSpdInfoLoaded(EventHandler handlers)
+        {
+            if (handlers == null)
+                return;
+
             try
             {
-                using (var cmd = new GetEXPOProfileActive(cpu.smu))
+                handlers(this, EventArgs.Empty);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"MemoryConfig: SpdInfoLoaded handler failed: {ex.Message}");
+            }
+        }
+
+        /// <summary>True once the startup SPD read is done, or this instance was disposed.</summary>
+        public bool IsSpdInfoLoaded
+        {
+            get
+            {
+                try
                 {
-                    cmd.Execute();
-                    IsExpoProfileActive = cmd.IsEXPOProfileActive;
+                    return spdLoaded.WaitOne(0, false);
+                }
+                catch (ObjectDisposedException)
+                {
+                    return true;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Waits for the startup SPD read. True when it is done. Returns at once unless
+        /// <see cref="CoreOptions.SpdLoadInBackground"/> is set; do not wait on the UI thread.
+        /// </summary>
+        public bool WaitForSpdInfo(int millisecondsTimeout)
+        {
+            try
+            {
+                return spdLoaded.WaitOne(millisecondsTimeout, false);
+            }
+            catch (ObjectDisposedException)
+            {
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Drops what this instance owns: the subscribers of <see cref="SpdInfoLoaded"/>, the event the startup
+        /// SPD read signals, and the per-module timings. The SMBus driver is shared and outlives this object, so
+        /// it is left alone. Safe to call while the background SPD read is still running.
+        /// </summary>
+        protected virtual void Dispose(bool disposing)
+        {
+            if (!disposing || disposedValue)
+                return;
+
+            disposedValue = true;
+
+            bool loadFinished;
+            lock (spdEventLock)
+            {
+                // Handlers go first: nothing more is raised, and subscribers are no longer kept alive by this
+                spdInfoLoadedHandlers = null;
+                spdDisposed = true;
+                loadFinished = spdLoaded.WaitOne(0, false);
+            }
+
+            // Only close the handle once the loader can no longer signal it. While a load is still in flight the
+            // handle is left to its finalizer rather than risking a throw on that thread, which would be unhandled.
+            if (loadFinished)
+            {
+                try
+                {
+                    spdLoaded.Close();
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"MemoryConfig: could not close the SPD event: {ex.Message}");
+                }
+            }
+
+            List<KeyValuePair<uint, BaseDramTimings>> timings = Timings;
+            if (timings != null)
+            {
+                foreach (KeyValuePair<uint, BaseDramTimings> entry in timings)
+                {
+                    try
+                    {
+                        if (entry.Value != null)
+                            entry.Value.Dispose();
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine($"MemoryConfig: disposing timings failed: {ex.Message}");
+                    }
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            Dispose(disposing: true);
+            GC.SuppressFinalize(this);
+        }
+
+        private bool disposedValue;
+
+        private void StartSpdLoad()
+        {
+            try
+            {
+                var thread = new Thread(LoadSpdInfo)
+                {
+                    IsBackground = true,
+                    Name = "ZenStates SPD",
+                };
+                thread.Start();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"MemoryConfig: could not start the SPD thread: {ex.Message}");
+                MarkSpdLoaded();
+            }
+        }
+
+        private void LoadSpdInfo()
+        {
+            try
+            {
+                if (Type == MemType.DDR4)
+                {
+                    // Module thermal sensors (TSOD); read-only, modules without one are simply listed without data.
+                    Dictionary<byte, Ddr4ThermalData> sensors = Ddr4ThermalSensor.ReadAll(smbusDriver);
+                    Ddr4ThermalSensors = sensors;
+
+                    // Only the SPD bytes needed at startup; the SPD window reads the rest
+                    Dictionary<byte, Ddr4SpdInfo> ddr4Info = Ddr4SpdReader.ReadInitInfoAll();
+                    LinkDdr4ThermalSensors(ddr4Info);
+                    Ddr4Spd = ddr4Info;
+
+                    var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (Ddr4SpdInfo entry in ddr4Info.Values)
+                    {
+                        if (entry != null && entry.IsValid)
+                            AddModuleManufacturer(names, entry.ModulePartNumber, entry.ModuleManufacturer);
+                    }
+                    UpdateModuleManufacturers(names);
+                }
+                else
+                {
+                    // Only read partial info needed for initialization as reading whole SPD data is expensive
+                    Dictionary<byte, Ddr5SpdInfo> ddr5Info = Ddr5SpdReader.ReadInitInfoAll();
+
+                    lock (spdInfoLock)
+                    {
+                        Dictionary<byte, Ddr5SpdInfo> current = spdInfo;
+                        if (ddr5Info.Count > 0 || current == null)
+                            spdInfo = CopySnapshot(ddr5Info);
+                    }
+
+                    var ddr5Names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var spdEntry in ddr5Info.Values)
+                    {
+                        if (spdEntry != null && spdEntry.IsValid)
+                            AddModuleManufacturer(ddr5Names, spdEntry.ModulePartNumber, spdEntry.ModuleManufacturer);
+                    }
+                    UpdateModuleManufacturers(ddr5Names);
                 }
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"MemoryConfig: Failed to get EXPO profile status: {ex.Message}");
+                Debug.WriteLine($"MemoryConfig: background SPD read failed: {ex.Message}");
+            }
+            finally
+            {
+                MarkSpdLoaded();
             }
         }
 
@@ -349,13 +552,21 @@ namespace ZenStates.Core.Hardware.DRAM
         {
             if (!Mutexes.WaitPciBus(5000))
             {
-                throw new TimeoutException("ReadTimings: Timeout waiting for PCI bus mutex.");
+                throw new CoreException(CoreStatus.PciBusTimeout, "ReadTimings: Timeout waiting for PCI bus mutex.", 5000);
             }
 
             try
             {
                 ReadTimingsInternal(offset);
-                return Timings.Find(x => x.Key == offset).Value;
+
+                // A plain scan: Find would allocate a closure and a delegate on every refresh
+                foreach (KeyValuePair<uint, BaseDramTimings> entry in Timings)
+                {
+                    if (entry.Key == offset)
+                        return entry.Value;
+                }
+
+                return null;
             }
             finally
             {
@@ -394,6 +605,10 @@ namespace ZenStates.Core.Hardware.DRAM
 
         public bool RefreshSpdInfo()
         {
+            // The startup read is still running (background load only): let it finish, then this read can merge over it.
+            // Blocks up to 10 s then, so call this from a worker thread.
+            WaitForSpdInfo(10000);
+
             if (Type == MemType.DDR4)
                 return RefreshDdr4SpdInfo();
 
@@ -669,16 +884,17 @@ namespace ZenStates.Core.Hardware.DRAM
         }
 
         // TODO: Use rank from spd with priority over register value
-        /// <param name="address">DDR5: the DIMM's first address mask register.</param>
+        /// <param name="address">LPDDR5: the DIMM's first address mask register.</param>
         /// <param name="channelOffset">The UMC offset of the channel.</param>
         /// <param name="dimm">The DIMM in the channel, 0 or 1.</param>
         private MemRank GetRank(uint address, uint channelOffset, int dimm)
         {
-            if (Type == MemType.DDR4 || Type == MemType.LPDDR4)
+            if (Type == MemType.DDR4 || Type == MemType.LPDDR4 || Type == MemType.DDR5)
             {
                 // The ranks are the chip selects in use: DIMM n has CS 2n and 2n+1, whose base address registers
-                // (0x50000 + 4 x CS) have bit 0 set when enabled (Linux amd64_edac). Bit 0 of DIMM_CFG, read before, is
-                // OnDimmMirror (see DimmConfiguration), which only usually goes with a second rank.
+                // (BaseAddr, 0x50000 + 4 x CS) have CSEnable, bit 0, set when enabled; the even CS of a pair is
+                // populated whenever the odd one is. Bit 0 of DIMM_CFG, read before, is OnDimmMirror (see
+                // DimmConfiguration), which only usually goes with a second rank.
                 int ranks = 0;
                 for (int cs = 2 * dimm; cs <= 2 * dimm + 1; cs++)
                 {
@@ -687,7 +903,7 @@ namespace ZenStates.Core.Hardware.DRAM
                 }
                 return ranks > 1 ? MemRank.DR : MemRank.SR;
             }
-            if (Type == MemType.DDR5 || Type == MemType.LPDDR5)
+            if (Type == MemType.LPDDR5)
             {
                 var value = cpu.ReadDwordNoLock(address);
                 if (value != 0 && (value == 0x07FFFBFE || Utils.GetBits(value, 9, 2) < 3))

@@ -208,9 +208,9 @@ namespace ZenStates.Core.Hardware.DRAM.DDR5.Spd
             {
                 Dictionary<byte, Ddr5SpdInfo> all = ReadAll();
                 if (!all.TryGetValue(addr7, out Ddr5SpdInfo info) || info == null)
-                    throw new InvalidOperationException(string.Format("Could not read SPD from DIMM at address 0x{0:X2}.", addr7));
+                    throw new CoreException(CoreStatus.SpdReadFailed, string.Format("Could not read SPD from DIMM at address 0x{0:X2}.", addr7), addr7);
                 if (info.IsPartial)
-                    throw new InvalidOperationException(string.Format("Could not read the whole SPD of DIMM at address 0x{0:X2}.", addr7));
+                    throw new CoreException(CoreStatus.SpdReadIncomplete, string.Format("Could not read the whole SPD of DIMM at address 0x{0:X2}.", addr7), addr7);
 
                 string dir = System.IO.Path.GetDirectoryName(filePath);
                 if (!string.IsNullOrEmpty(dir) && !System.IO.Directory.Exists(dir))
@@ -233,7 +233,7 @@ namespace ZenStates.Core.Hardware.DRAM.DDR5.Spd
             {
                 Dictionary<byte, Ddr5SpdInfo> all = ReadAll();
                 if (all.Count == 0)
-                    throw new InvalidOperationException("No DDR5 modules found.");
+                    throw new CoreException(CoreStatus.NoDdr5Modules, "No DDR5 modules found.");
 
                 if (!System.IO.Directory.Exists(outputDirectory))
                     System.IO.Directory.CreateDirectory(outputDirectory);

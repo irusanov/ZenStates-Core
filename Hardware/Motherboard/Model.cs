@@ -35,12 +35,14 @@ namespace ZenStates.Core.Hardware.Motherboard
         B650M_HDV_M_2,
 
         // ASUS
+        ROG_CROSSHAIR_VI_HERO,
         ROG_CROSSHAIR_VIII_HERO,
         ROG_CROSSHAIR_VIII_HERO_WIFI,
         ROG_CROSSHAIR_VIII_DARK_HERO,
         ROG_CROSSHAIR_VIII_FORMULA,
         ROG_CROSSHAIR_VIII_IMPACT,
         ROG_STRIX_X470_I,
+        ROG_STRIX_B450_F_GAMING,
         ROG_CROSSHAIR_X670E_EXTREME,
         ROG_CROSSHAIR_X670E_HERO,
         ROG_CROSSHAIR_X870E_HERO_BTF,
@@ -76,7 +78,10 @@ namespace ZenStates.Core.Hardware.Motherboard
         ROG_CROSSHAIR_X870E_APEX,
         ROG_CROSSHAIR_X870E_HERO,
         ROG_CROSSHAIR_X870E_DARK_HERO,
+        ROG_CROSSHAIR_X870E_GLACIAL,
         ROG_STRIX_X870E_E_GAMING_WIFI,
+        ROG_STRIX_X870E_H_GAMING_WIFI7,
+        ROG_STRIX_X870_F_GAMING_WIFI,
         PROART_X870E_CREATOR_WIFI,
         TUF_GAMING_B450_PLUS_II,
         TUF_GAMING_B850_BTF_WIFI_W,
@@ -167,6 +172,7 @@ namespace ZenStates.Core.Hardware.Motherboard
         X570_AORUS_PRO,
         X570_GAMING_X,
         X570_AORUS_ULTRA,
+        X570_AORUS_ELITE,
         B650_AORUS_ELITE,
         B650_AORUS_ELITE_AX,
         B650_AORUS_ELITE_V2,
@@ -186,6 +192,7 @@ namespace ZenStates.Core.Hardware.Motherboard
         X870_AORUS_ELITE_WIFI7,
         X870_AORUS_ELITE_WIFI7_ICE,
         X670_AORUS_ELITE_AX,
+        B850M_FORCE, // There are several B850M FORCE models, will use a generic one for all of them
 
         // Framework
         FRANBMCP03, // Intel Core i5-1135G7

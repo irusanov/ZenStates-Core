@@ -146,6 +146,8 @@ namespace ZenStates.Core.Hardware.Motherboard
                     return Model.AB350M_HDV;
                 case var _ when name.Equals("A320M-HDV", StringComparison.OrdinalIgnoreCase):
                     return Model.A320M_HDV;
+                case var _ when name.Equals("CROSSHAIR VI HERO", StringComparison.OrdinalIgnoreCase):
+                    return Model.ROG_CROSSHAIR_VI_HERO;
                 case var _ when name.Equals("ROG CROSSHAIR VIII HERO", StringComparison.OrdinalIgnoreCase):
                     return Model.ROG_CROSSHAIR_VIII_HERO;
                 case var _ when name.Equals("ROG CROSSHAIR VIII HERO (WI-FI)", StringComparison.OrdinalIgnoreCase):
@@ -172,6 +174,8 @@ namespace ZenStates.Core.Hardware.Motherboard
                     return Model.ROG_STRIX_B550_F_GAMING_WIFI;
                 case var _ when name.Equals("ROG STRIX X470-I GAMING", StringComparison.OrdinalIgnoreCase):
                     return Model.ROG_STRIX_X470_I;
+                case var _ when name.Equals("ROG STRIX B450-F GAMING", StringComparison.OrdinalIgnoreCase):
+                    return Model.ROG_STRIX_B450_F_GAMING;
                 case var _ when name.Equals("ROG STRIX B550-E GAMING", StringComparison.OrdinalIgnoreCase):
                     return Model.ROG_STRIX_B550_E_GAMING;
                 case var _ when name.Equals("ROG STRIX B550-I GAMING", StringComparison.OrdinalIgnoreCase):
@@ -273,6 +277,8 @@ namespace ZenStates.Core.Hardware.Motherboard
                     return Model.X570_AORUS_PRO;
                 case var _ when name.Equals("X570 AORUS ULTRA", StringComparison.OrdinalIgnoreCase):
                     return Model.X570_AORUS_ULTRA;
+                case var _ when name.Equals("X570 AORUS ELITE", StringComparison.OrdinalIgnoreCase):
+                    return Model.X570_AORUS_ELITE;
                 case var _ when name.Equals("X570 GAMING X", StringComparison.OrdinalIgnoreCase):
                     return Model.X570_GAMING_X;
                 case var _ when name.Equals("TUF GAMING X570-PLUS (WI-FI)", StringComparison.OrdinalIgnoreCase):
@@ -364,6 +370,12 @@ namespace ZenStates.Core.Hardware.Motherboard
                     return Model.ROG_STRIX_B850_I_GAMING_WIFI;
                 case var _ when name.Equals("ROG STRIX X870E-E GAMING WIFI", StringComparison.OrdinalIgnoreCase):
                     return Model.ROG_STRIX_X870E_E_GAMING_WIFI;
+                case var _ when name.Equals("ROG STRIX X870E-E GAMING WIFI7 R2", StringComparison.OrdinalIgnoreCase):
+                    return Model.ROG_STRIX_X870E_E_GAMING_WIFI;
+                case var _ when name.Equals("ROG STRIX X870E-H GAMING WIFI7", StringComparison.OrdinalIgnoreCase):
+                    return Model.ROG_STRIX_X870E_H_GAMING_WIFI7;
+                case var _ when name.Equals("ROG STRIX X870-F GAMING WIFI", StringComparison.OrdinalIgnoreCase):
+                    return Model.ROG_STRIX_X870_F_GAMING_WIFI;
                 case var _ when name.Equals("B660GTN", StringComparison.OrdinalIgnoreCase):
                     return Model.B660GTN;
                 case var _ when name.Equals("X670E VALKYRIE", StringComparison.OrdinalIgnoreCase):
@@ -386,6 +398,8 @@ namespace ZenStates.Core.Hardware.Motherboard
                     return Model.X570_Gaming_Plus;
                 case var _ when name.Equals("X670E AORUS XTREME", StringComparison.OrdinalIgnoreCase):
                     return Model.X670E_AORUS_XTREME;
+                case var _ when name.StartsWith("B850M FORCE", StringComparison.OrdinalIgnoreCase):
+                    return Model.B850M_FORCE;
                 case var _ when name.Equals("X870E AORUS PRO", StringComparison.OrdinalIgnoreCase):
                     return Model.X870E_AORUS_PRO;
                 case var _ when name.Equals("X870E AORUS PRO ICE", StringComparison.OrdinalIgnoreCase):
@@ -406,6 +420,8 @@ namespace ZenStates.Core.Hardware.Motherboard
                     return Model.ROG_CROSSHAIR_X870E_HERO;
                 case var _ when name.Equals("ROG CROSSHAIR X870E DARK HERO", StringComparison.OrdinalIgnoreCase):
                     return Model.ROG_CROSSHAIR_X870E_DARK_HERO;
+                case var _ when name.Equals("ROG CROSSHAIR X870E GLACIAL", StringComparison.OrdinalIgnoreCase):
+                    return Model.ROG_CROSSHAIR_X870E_GLACIAL;
                 case var _ when name.Equals("MAG X870E TOMAHAWK WIFI (MS-7E59)", StringComparison.OrdinalIgnoreCase):
                     return Model.X870E_TOMAHAWK_WIFI;
                 case var _ when name.Equals("MPG X870E CARBON WIFI (MS-7E49)", StringComparison.OrdinalIgnoreCase):

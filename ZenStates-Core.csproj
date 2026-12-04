@@ -44,6 +44,9 @@
 	<PublishTrimmed>true</PublishTrimmed>
 	<TrimmerRootDescriptor>AotRoots.xml</TrimmerRootDescriptor>
 </PropertyGroup>
+<PropertyGroup Condition="'$(PublishAot)' == 'true'">
+  <DefineConstants>$(DefineConstants);NATIVE_AOT</DefineConstants>
+</PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(TargetFramework)|$(Platform)'=='Debug|net20|AnyCPU'">
     <CheckForOverflowUnderflow>True</CheckForOverflowUnderflow>
   </PropertyGroup>
