@@ -733,14 +733,17 @@ namespace ZenStates.Core
                         "PawnIO Ryzen SMU module could not be loaded. Make sure the PawnIO driver is installed and running, and that the application runs as administrator.");
                 }
 
-                try
+                if (Options.LoadInpOutDriver)
                 {
-                    io = new IODriver();
-                }
-                catch (Exception ex)
-                {
-                    io = null;
-                    RecordError(errors, ex, "IODriver");
+                    try
+                    {
+                        io = new IODriver();
+                    }
+                    catch (Exception ex)
+                    {
+                        io = null;
+                        RecordError(errors, ex, "IODriver");
+                    }
                 }
 
                 info.cpuName = GetCpuName();
@@ -831,13 +834,17 @@ namespace ZenStates.Core
             }
 
             ReportProgress(CoreInitStage.Aod);
-            try
+            // AOD reads the ACPI tables through the InpOut driver
+            if (io != null)
             {
-                info.aod = new AOD(io, this);
-            }
-            catch (Exception ex)
-            {
-                RecordError(errors, ex, "AOD");
+                try
+                {
+                    info.aod = new AOD(io, this);
+                }
+                catch (Exception ex)
+                {
+                    RecordError(errors, ex, "AOD");
+                }
             }
 
             ReportProgress(CoreInitStage.Apob);

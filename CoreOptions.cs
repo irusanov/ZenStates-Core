@@ -18,6 +18,14 @@ namespace ZenStates.Core
         public bool PrintSerialNumbers { get; set; }
 
         /// <summary>
+        /// Load the InpOut driver (<see cref="Drivers.IODriver"/>). On by default. When off, the driver is not loaded or
+        /// installed at all and <see cref="Cpu.io"/> is null; what needs it (AOD, the BCLK clock registers and
+        /// measurement, the legacy BIOS region read for the AGESA version, the InpOut APOB reader) is unavailable, and
+        /// the rest of the core works through the PawnIO modules.
+        /// </summary>
+        public bool LoadInpOutDriver { get; set; } = true;
+
+        /// <summary>
         /// Read the SPD, the hub / PMIC telemetry and the DDR4 thermal sensors on a background thread, so
         /// <see cref="Cpu"/> starts without waiting for hundreds of ms of SMBus traffic. Off by default: then
         /// <see cref="Hardware.DRAM.MemoryConfig.SpdInfo"/>, <see cref="Hardware.DRAM.MemoryConfig.Ddr4Spd"/>,
