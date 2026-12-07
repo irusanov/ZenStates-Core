@@ -134,10 +134,7 @@ namespace ZenStates.Core.Drivers
             string fix = managed
                 ? "Contact your IT administrator before changing it: it was most likely disabled on purpose, and re-enabling or removing it " +
                   "would go around your organization's settings."
-                : "If you did not disable it yourself, a Windows update or a security tool probably did, because of known security problems " +
-                  "with this driver. To use the driver again, run uninstall_inpoutx64_driver.bat from the ZenTimings folder as administrator, " +
-                  "or turn on \"Uninstall inpoutx64 driver on close\" in Options and close ZenTimings (it asks before removing a disabled service; allow it). " +
-                  "ZenTimings installs the driver again the next time it starts. Do this only if you trust the driver, because it undoes the protection.";
+                : "If you did not disable it yourself, a Windows update or a security tool probably did, because of known security problems with this driver. Keeping it disabled is the safe choice, and ZenTimings works without it, with limited functionality. If you still choose to use it, the service can be reset by running uninstall_inpoutx64_driver.bat from the ZenTimings folder as administrator, or by turning on \"Uninstall inpoutx64 driver on close\" in Options and closing ZenTimings (it asks before removing a disabled service). ZenTimings installs the driver again the next time it starts. This undoes the protection, so consider it only if you trust the driver.";
             Fail(d, IODriverFailureReason.ServiceDisabled, error,
                 new IODriverText(IODriverMessage.ServiceDisabled, headline),
                 new IODriverText(managed ? IODriverMessage.FixServiceDisabledManaged : IODriverMessage.FixServiceDisabled, fix));
@@ -278,8 +275,7 @@ namespace ZenStates.Core.Drivers
                     new IODriverText(IODriverMessage.NotDetermined,
                         "The I/O driver is not loaded, and the exact reason could not be determined."),
                     new IODriverText(IODriverMessage.FixNotDetermined,
-                        "Close other tools that use the InpOut or WinIo driver (HWiNFO, OpenHardwareMonitor, game anti-cheat), " +
-                        "restart the computer and run ZenTimings as administrator."));
+                        "Another tool that uses an I/O driver (HWiNFO, OpenHardwareMonitor, game anti-cheat) or a Windows security feature may be interfering. Closing such tools, restarting the computer and running ZenTimings as administrator may help."));
             }
 
             return d;
@@ -307,8 +303,7 @@ namespace ZenStates.Core.Drivers
             {
                 Fail(d, IODriverFailureReason.DllMissing, 2,
                     new IODriverText(IODriverMessage.DllMissing, $"{fileName} was not found in the ZenTimings folder.", fileName),
-                    new IODriverText(IODriverMessage.FixDllMissing, "Reinstall or re-extract ZenTimings. If the file keeps disappearing, your antivirus is probably deleting it: " +
-                    "add the ZenTimings folder to its exclusions and restore the file."));
+                    new IODriverText(IODriverMessage.FixDllMissing, "Reinstalling or re-extracting ZenTimings restores the file. If it keeps disappearing, your antivirus is probably deleting it. If you trust ZenTimings, restoring the file and adding its folder to the antivirus exclusions is possible, but optional, and it lowers protection for that folder."));
                 d.Details.Add($"Expected at: {dllPath}");
                 return;
             }
@@ -324,8 +319,8 @@ namespace ZenStates.Core.Drivers
 
             if (!is64)
             {
-                // The 32-bit WinIo driver registers a service of its own that is not checked here.
-                d.Details.Add("32-bit process: the WinIo32 driver service is not checked.");
+                // The 32-bit library registers a service of its own that is not checked here.
+                d.Details.Add("32-bit process: the driver service is not checked.");
                 return;
             }
 
@@ -357,13 +352,13 @@ namespace ZenStates.Core.Drivers
                 case 226: // ERROR_VIRUS_DELETED
                     Fail(d, IODriverFailureReason.DllBlockedByAntivirus, error,
                         new IODriverText(IODriverMessage.DllBlockedByAntivirus, $"Your antivirus blocked {fileName}.", fileName),
-                        new IODriverText(IODriverMessage.FixDllBlockedByAntivirus, "Add the ZenTimings folder to the antivirus exclusions, restore the file from quarantine and start ZenTimings again."));
+                        new IODriverText(IODriverMessage.FixDllBlockedByAntivirus, "Your antivirus may consider the file a threat. ZenTimings works without the driver, with limited functionality. If you trust ZenTimings, restoring the file from quarantine and adding its folder to the antivirus exclusions is possible, but optional, and it lowers protection for that folder."));
                     break;
                 case 1260: // ERROR_ACCESS_DISABLED_BY_POLICY
                 case 1261: // ERROR_ACCESS_DISABLED_NO_SAFER_UI_BY_POLICY
                     Fail(d, IODriverFailureReason.DllBlockedByPolicy, error,
                         new IODriverText(IODriverMessage.DllBlockedByPolicy, $"Windows blocked {fileName} by policy (Smart App Control, AppLocker or a Group Policy).", fileName),
-                        new IODriverText(IODriverMessage.FixDllBlockedByPolicy, "Turn off Smart App Control (Windows Security > App & browser control) or allow ZenTimings in the policy, then start it again."));
+                        new IODriverText(IODriverMessage.FixDllBlockedByPolicy, "Smart App Control or a policy is blocking the file. This protection is there for your safety, and ZenTimings works without the driver, with limited functionality. Allowing the file anyway is your decision; it lowers protection for the whole system and is not worth it just for ZenTimings."));
                     break;
                 case 193: // ERROR_BAD_EXE_FORMAT
                 case 216: // ERROR_EXE_MACHINE_TYPE_MISMATCH
@@ -410,8 +405,7 @@ namespace ZenStates.Core.Drivers
                         Fail(d, IODriverFailureReason.DriverStartFailed, 0,
                             new IODriverText(IODriverMessage.ServiceNotCreated, "The InpOut driver service was not created. Another application may have removed it, " +
                             "or Windows or a security product refused to install the driver."),
-                            new IODriverText(IODriverMessage.FixServiceNotCreated, "Restart the computer and start ZenTimings as administrator. If it still fails, check that " +
-                            "Memory Integrity and the Microsoft Vulnerable Driver Blocklist are not blocking the driver (see details)."));
+                            new IODriverText(IODriverMessage.FixServiceNotCreated, "Possible reasons are an anti-cheat driver running on this PC, Memory Integrity, or the Microsoft Vulnerable Driver Blocklist (the details show which of these are active). Restarting the computer and starting ZenTimings as administrator may also help."));
                     }
                     else
                     {
@@ -421,7 +415,7 @@ namespace ZenStates.Core.Drivers
                             Fail(d, IODriverFailureReason.DeviceAccessDenied, error,
                                 new IODriverText(IODriverMessage.ServiceAccessDenied, "Access to the InpOut driver service was denied, although ZenTimings runs as administrator. " +
                                 "A security product or anti-cheat is probably protecting it."),
-                                new IODriverText(IODriverMessage.FixServiceAccessDenied, "Close other security or anti-cheat software and restart the computer."));
+                                new IODriverText(IODriverMessage.FixServiceAccessDenied, "A security product or an anti-cheat is probably protecting the service. Closing the game or its anti-cheat and restarting the computer may help. Turning off security software is not needed: ZenTimings works without the driver, with limited functionality."));
                         }
                     }
                     return;
@@ -477,8 +471,7 @@ namespace ZenStates.Core.Drivers
                 {
                     Fail(d, IODriverFailureReason.DriverFileMissing, 2,
                         new IODriverText(IODriverMessage.DriverFileDeleted, "The InpOut driver file is missing: it was deleted, probably by an antivirus."),
-                        new IODriverText(IODriverMessage.FixDriverFileDeleted, "Restore the file from the antivirus quarantine or restart ZenTimings so the driver is extracted again, and add the " +
-                        "ZenTimings folder to the antivirus exclusions."));
+                        new IODriverText(IODriverMessage.FixDriverFileDeleted, "Restarting ZenTimings extracts the driver again. If the file is deleted again, your antivirus is probably the cause. If you trust ZenTimings, restoring it from quarantine and adding the ZenTimings folder to the antivirus exclusions is possible, but optional, and it lowers protection for that folder."));
                 }
             }
 
@@ -592,9 +585,7 @@ namespace ZenStates.Core.Drivers
                     Fail(d, IODriverFailureReason.DriverBlockedByWindows, error,
                         DescribeBlock(),
                         new IODriverText(IODriverMessage.FixDriverBlocked,
-                        "To allow the driver, turn off Memory Integrity (Windows Security > Device security > Core isolation) " +
-                        "and/or the Microsoft Vulnerable Driver Blocklist, then restart the computer. " +
-                        "Be aware that these protections are turned off for the whole system, not just for ZenTimings."));
+                        "This is Windows security working as intended, and keeping it on is the safe choice. ZenTimings works without this driver, with limited functionality. Memory Integrity and the Microsoft Vulnerable Driver Blocklist can be turned off by those who choose to, but that lowers protection for the whole system, and it is not worth it just for ZenTimings."));
                     break;
 
                 case 577: // ERROR_INVALID_IMAGE_HASH
@@ -613,7 +604,7 @@ namespace ZenStates.Core.Drivers
                 case 5:   // ERROR_ACCESS_DENIED
                     Fail(d, IODriverFailureReason.DeviceAccessDenied, error,
                         new IODriverText(IODriverMessage.ServiceStartDenied, "Windows denied starting the InpOut driver service. Security software or an anti-cheat is probably protecting the service control manager."),
-                        new IODriverText(IODriverMessage.FixServiceStartDenied, "Close security or anti-cheat software and start ZenTimings again."));
+                        new IODriverText(IODriverMessage.FixServiceStartDenied, "Security software or an anti-cheat may be protecting the service control manager. Closing the game or its anti-cheat and starting ZenTimings again may help. Turning off security software is not needed: ZenTimings works without the driver, with limited functionality."));
                     break;
 
                 default:
@@ -637,7 +628,7 @@ namespace ZenStates.Core.Drivers
                     Fail(d, IODriverFailureReason.DeviceAccessDenied, error,
                         new IODriverText(IODriverMessage.DeviceAccessDenied, "Access to the InpOut device is denied, although ZenTimings runs as administrator. " +
                         "Another application or an anti-cheat has restricted the device."),
-                        new IODriverText(IODriverMessage.FixDeviceAccessDenied, "Close other hardware monitoring tools and anti-cheat software, then restart the computer."));
+                        new IODriverText(IODriverMessage.FixDeviceAccessDenied, "Another hardware monitoring tool or an anti-cheat may be restricting the driver. Closing those tools and restarting the computer may help. Turning off security software is not needed: ZenTimings works without the driver, with limited functionality."));
                 }
                 return false;
             }
