@@ -848,6 +848,8 @@ namespace ZenStates.Core
             }
 
             ReportProgress(CoreInitStage.Apob);
+            // The APOB is a Zen (PSP) structure. Before family 17h there is none
+            if (info.family >= Family.FAMILY_17H)
             try
             {
                 // TOP_MEM limits the InpOut lookup to DRAM; the PawnIO module reads it itself
