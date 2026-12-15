@@ -26,6 +26,8 @@ namespace ZenStates.Core
         private const int STALE_AFTER_UNCHANGED = 3;
 
         private readonly object _refreshLock = new object();
+        private float _smuVddgCcd;
+        private float _smuVddgIod;
 
         private int _unchangedRefreshes;
         private float[] _resumeReference;
@@ -312,17 +314,17 @@ namespace ZenStates.Core
             { 0x000300, 0x948, 0xC0, 0xC8, 0xCC, 0xB4, 0x224, 0x228, 0x22C, -1, -1 },
 
             // Zen4 (unverified): size should be correct, offsets are not verified yet
-            { 0x540100, 0x618, 0x118, 0x128, 0x138, 0xD0, 0x430, -1, -1, -1, 0xE4, 0xB8, SVI3_RAIL, Svi3Rails.VddSocMisc },
-            { 0x540101, 0x61C, 0x118, 0x128, 0x138, 0xD0, 0x430, -1, -1, -1, 0xE4, 0xB8, SVI3_RAIL, Svi3Rails.VddSocMisc },
-            { 0x540102, 0x66C, 0x118, 0x128, 0x138, 0xD0, 0x430, -1, -1, -1, 0xE4, 0xB8, SVI3_RAIL, Svi3Rails.VddSocMisc },
-            { 0x540103, 0x68C, 0x118, 0x128, 0x138, 0xD0, 0x430, -1, -1, -1, 0xE4, 0xB8, SVI3_RAIL, Svi3Rails.VddSocMisc },
+            { 0x540100, 0x618, 0xCC,  0xDC,  0xEC,  0x84, 0x3C4, -1, -1, -1, 0x98, 0x6C, SVI3_RAIL, Svi3Rails.VddSocMisc },
+            { 0x540101, 0x61C, 0xCC,  0xDC,  0xEC,  0x84, 0x3C4, -1, -1, -1, 0x98, 0x6C, SVI3_RAIL, Svi3Rails.VddSocMisc },
+            { 0x540102, 0x66C, 0x100, 0x110, 0x120, 0xB8, 0x3F8, -1, -1, -1, 0xCC, 0xA0, SVI3_RAIL, Svi3Rails.VddSocMisc },
+            { 0x540103, 0x68C, 0x100, 0x110, 0x120, 0xB8, 0x3F8, -1, -1, -1, 0xCC, 0xA0, SVI3_RAIL, Svi3Rails.VddSocMisc },
             { 0x540104, 0x6A8, 0x118, 0x128, 0x138, 0xD0, 0x430, -1, -1, -1, 0xE4, 0xB8, SVI3_RAIL, Svi3Rails.VddSocMisc },
             { 0x540105, 0x6B4, 0x118, 0x128, 0x138, 0xD0, 0x430, -1, -1, -1, 0xE4, 0xB8, SVI3_RAIL, Svi3Rails.VddSocMisc },
             { 0x540108, 0x6BC, 0x118, 0x128, 0x138, 0xD0, 0x430, -1, -1, -1, 0xE4, 0xB8, SVI3_RAIL, Svi3Rails.VddSocMisc },
-            { 0x540000, 0x828, 0x118, 0x128, 0x138, 0xD0, 0x430, -1, -1, -1, 0xE4, 0xB8, SVI3_RAIL, Svi3Rails.VddSocMisc },
-            { 0x540001, 0x82C, 0x118, 0x128, 0x138, 0xD0, 0x430, -1, -1, -1, 0xE4, 0xB8, SVI3_RAIL, Svi3Rails.VddSocMisc },
-            { 0x540002, 0x87C, 0x118, 0x128, 0x138, 0xD0, 0x430, -1, -1, -1, 0xE4, 0xB8, SVI3_RAIL, Svi3Rails.VddSocMisc },
-            { 0x540003, 0x89C, 0x118, 0x128, 0x138, 0xD0, 0x430, -1, -1, -1, 0xE4, 0xB8, SVI3_RAIL, Svi3Rails.VddSocMisc },
+            { 0x540000, 0x828, 0xCC,  0xDC,  0xEC,  0x84, 0x3C4, -1, -1, -1, 0x98, 0x6C, SVI3_RAIL, Svi3Rails.VddSocMisc },
+            { 0x540001, 0x82C, 0xCC,  0xDC,  0xEC,  0x84, 0x3C4, -1, -1, -1, 0x98, 0x6C, SVI3_RAIL, Svi3Rails.VddSocMisc },
+            { 0x540002, 0x87C, 0x100, 0x110, 0x120, 0xB8, 0x3F8, -1, -1, -1, 0xCC, 0xA0, SVI3_RAIL, Svi3Rails.VddSocMisc },
+            { 0x540003, 0x89C, 0x100, 0x110, 0x120, 0xB8, 0x3F8, -1, -1, -1, 0xCC, 0xA0, SVI3_RAIL, Svi3Rails.VddSocMisc },
             { 0x540004, 0x8BC, 0x118, 0x128, 0x138, 0xD0, 0x430, -1, -1, -1, 0xE4, 0xB8, SVI3_RAIL, Svi3Rails.VddSocMisc },
             { 0x540005, 0x8C8, 0x118, 0x128, 0x138, 0xD0, 0x430, -1, -1, -1, 0xE4, 0xB8, SVI3_RAIL, Svi3Rails.VddSocMisc },
             { 0x540208, 0x8D0, 0x11C, 0x12C, 0x13C, 0xD4, 0x434, -1, -1, -1, 0xE8, 0xBC, SVI3_RAIL, Svi3Rails.VddSocMisc },
@@ -638,6 +640,24 @@ namespace ZenStates.Core
             return pt;
         }
 
+        // True when the table has no VDDG values, so they have to be asked from the SMU
+        internal bool NeedsSmuVddg => tableDef.offsetCldoVddgIod < 0 && tableDef.offsetCldoVddgCcd < 0;
+
+        // VDDG voltages read from the SMU, used for the values the table does not have
+        internal void SetSmuVddg(float vddgCcd, float vddgIod)
+        {
+            lock (_refreshLock)
+            {
+                _smuVddgCcd = vddgCcd;
+                _smuVddgIod = vddgIod;
+
+                if (tableDef.offsetCldoVddgCcd < 0)
+                    CLDO_VDDG_CCD = vddgCcd;
+                if (tableDef.offsetCldoVddgIod < 0)
+                    CLDO_VDDG_IOD = vddgIod;
+            }
+        }
+
         private float GetDiscreteValue(float[] pt, int byteIndex)
         {
             if (byteIndex > -1 && byteIndex < TableSize)
@@ -689,8 +709,8 @@ namespace ZenStates.Core
             ParseClocks(pt);
             VDDCR_SOC = GetDiscreteValue(pt, tableDef.offsetVddcrSoc);
             CLDO_VDDP = GetDiscreteValue(pt, tableDef.offsetCldoVddp);
-            CLDO_VDDG_IOD = GetDiscreteValue(pt, tableDef.offsetCldoVddgIod);
-            CLDO_VDDG_CCD = GetDiscreteValue(pt, tableDef.offsetCldoVddgCcd);
+            CLDO_VDDG_IOD = tableDef.offsetCldoVddgIod > -1 ? GetDiscreteValue(pt, tableDef.offsetCldoVddgIod) : _smuVddgIod;
+            CLDO_VDDG_CCD = tableDef.offsetCldoVddgCcd > -1 ? GetDiscreteValue(pt, tableDef.offsetCldoVddgCcd) : _smuVddgCcd;
             VDD_MISC = GetDiscreteValue(pt, tableDef.offsetVddMisc);
 
             ParseSvi3Telemetry(pt);

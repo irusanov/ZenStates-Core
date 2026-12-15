@@ -988,6 +988,7 @@ namespace ZenStates.Core
             try
             {
                 powerTable = new PowerTable(_pawnRyzenSmu, info.codeName);
+                ReadSmuVddg();
                 systemInfo?.AddHardware(new Svi3Hardware(powerTable));
             }
             catch (Exception ex)
@@ -1944,6 +1945,48 @@ namespace ZenStates.Core
         }
         public bool GetLN2Mode() => new GetLN2Mode(smu).Execute().args[0] == 1;
 
+        public struct VddgVoltages
+        {
+            public float Ccd;
+            public float Iod;
+            /// <summary>The SMU response the two voltages come from.</summary>
+            public uint Raw;
+        }
+
+        /// <summary>The VDDG voltages in volts the SMU reports for a physical CCD, or null when they can't be read.</summary>
+        public VddgVoltages? GetVddgVoltages(uint physicalCcd)
+        {
+            if (!HasZen4Or5DesktopSmu())
+                return null;
+
+            CmdResult result = new GetVddgVoltage(smu).Execute(physicalCcd);
+            if (!result.Success || result.args[0] == 0)
+                return null;
+
+            VddgVoltages voltages = new VddgVoltages();
+            voltages.Ccd = (result.args[0] & 0xFFFF) / 1000.0f;
+            voltages.Iod = (result.args[0] >> 16) / 1000.0f;
+            voltages.Raw = result.args[0];
+            return voltages;
+        }
+
+        // Fills the VDDG voltages of the power table from the SMU where the PM table has none.
+        // One value pair is shown, so it is read for the first enabled CCD.
+        private void ReadSmuVddg()
+        {
+            if (powerTable == null || !powerTable.NeedsSmuVddg)
+                return;
+
+            uint ccd = 0;
+            uint enableMap = info.topology.ccdEnableMap;
+            while (ccd < 31 && enableMap != 0 && (enableMap & (1u << (int)ccd)) == 0)
+                ccd++;
+
+            VddgVoltages? voltages = GetVddgVoltages(ccd);
+            if (voltages != null)
+                powerTable.SetSmuVddg(voltages.Value.Ccd, voltages.Value.Iod);
+        }
+
         public bool? IsExpoProfileActive()
         {
             var cmd = new GetEXPOProfileActive(smu);
@@ -2080,6 +2123,7 @@ namespace ZenStates.Core
                 return SMU.Status.FAILED;
 
             SMU.Status status = powerTable.Refresh();
+            ReadSmuVddg();
 
             if (smu != null && smu.TableVersion == 0 && _pawnRyzenSmu != null)
                 smu.TableVersion = _pawnRyzenSmu.PmTableVersion;
