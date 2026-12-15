@@ -42,15 +42,18 @@
             Rsmu.SMU_MSG_GetCurveShaperMargin = 0x84; // first 5 arguments are the frequency tiers [minimum, low, medium, high, maximum], 6th argument seems to be unused
 
             // Debug
-            Rsmu.SMU_MSG_GetPboFusedPowerLimit = 0xDC; // Can be locked on some Zen 4 motherboards, Zen 5 not affected
+            Rsmu.SMU_MSG_GetPboFusedPowerLimit = 0xD9; // PPT, mW
+            Rsmu.SMU_MSG_GetPboFusedEdcCurrent = 0xDC; // mA. Can be locked on some Zen 4 motherboards, Zen 5 not affected
             Rsmu.SMU_MSG_GetPboFusedApuSlowLimit = 0xDA;
             Rsmu.SMU_MSG_GetPboFusedVrmVddTdcCurrent = 0xDB;
-            Rsmu.SMU_MSG_GetPboFusedVrmSocTdcCurrent = 0xD9;
             Rsmu.SMU_MSG_GetDramBaseAddress = 0x4;
             Rsmu.SMU_MSG_GetTableVersion = 0x5;
             Rsmu.SMU_MSG_TransferTableToDram = 0x3;
             Rsmu.SMU_MSG_GetEXPOProfileActive = 0x35;
             Rsmu.SMU_MSG_GetLN2Mode = 0xDD;
+            Rsmu.SMU_MSG_GetVddgVoltage = 0xD6;
+            Rsmu.SMU_MSG_GetLclkLimits = 0xA5;
+            Rsmu.SMU_MSG_GetFusedTempLimit = 0xDE;
             Rsmu.SMU_MSG_GetPerformanceData = 0x5C;
 
             // MP1
