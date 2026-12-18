@@ -858,9 +858,8 @@ namespace ZenStates.Core.Hardware
         }
 
         /// <summary>
-        /// Puts the eCLK mode from the registers next to what the two measurements say: different CPU and memory side clocks
-        /// can only come from asynchronous mode. The same clocks fit synchronous mode, and also asynchronous mode with both
-        /// references set to the same value, so only a difference contradicts SYNC.
+        /// Puts the eCLK mode from the registers next to what the two measurements say. The mode used everywhere is the register
+        /// value; this only reports the difference between the two measured clocks for the debug report, it never changes the mode.
         /// </summary>
         private void AppendEclkModeCheck(StringBuilder sb, double? cpuMhz, double? memoryMhz)
         {
@@ -886,7 +885,7 @@ namespace ZenStates.Core.Hardware
             bool split = Math.Abs(diff) >= EclkSplitThresholdMhz;
             string verdict;
             if (split)
-                verdict = mode == EclkMode.ASYNC ? "matches" : "does NOT match, the clocks differ so the mode is asynchronous";
+                verdict = mode == EclkMode.ASYNC ? "matches" : "the clocks differ although the registers say SYNC (the mode shown is the register value; on some CPUs, e.g. Phoenix, the memory side does not follow the external reference)";
             else
                 verdict = mode == EclkMode.ASYNC ? "matches if both references are set to the same value" : "matches";
 
@@ -1345,8 +1344,13 @@ namespace ZenStates.Core.Hardware
                 double[] results = new double[samples];
                 double[] counterMhz = new double[samples];
                 int divider = 1;
+                int got = 0;
+                int gated = 0;
 
-                for (int i = 0; i < samples; i++)
+                // The counter stops while MEMCLK is gated, and an idle system (Phoenix, Hawk Point) can keep memory in
+                // power-down for a whole window. A window where it did not advance is skipped, not a failure, and the following
+                // windows keep the memory busy so it is not gated. Three times the samples are tried.
+                for (int i = 0; i < samples * 3 && got < samples; i++)
                 {
                     if (!ReadUmcClockAndTimer(umcBase, out ulong c0, out uint t0))
                     {
@@ -1354,7 +1358,9 @@ namespace ZenStates.Core.Hardware
                         return r;
                     }
 
-                    System.Threading.Thread.Sleep(durationMs);
+                    // Memory traffic keeps MEMCLK from gating during the window; an idle system can lose a percent or more
+                    // of the counts to short power-down periods, which reads as a lower BCLK
+                    KeepMemoryBusy(durationMs);
 
                     if (!ReadUmcClockAndTimer(umcBase, out ulong c1, out uint t1))
                     {
@@ -1363,14 +1369,34 @@ namespace ZenStates.Core.Hardware
                     }
 
                     uint ticks = unchecked(t1 - t0);
-                    if (ticks == 0 || c1 <= c0)
+                    if (ticks == 0)
                     {
-                        r.Error = "The ACPI timer or the UMC clock counter did not advance.";
+                        r.Error = "The ACPI timer did not advance.";
                         return r;
                     }
 
-                    counterMhz[i] = (c1 - c0) / (ticks / Mmio.AcpiPmTimerHz) / 1e6;
+                    if (c1 <= c0)
+                    {
+                        gated++;
+                        continue;
+                    }
 
+                    counterMhz[got++] = (c1 - c0) / (ticks / Mmio.AcpiPmTimerHz) / 1e6;
+                }
+
+                if (got == 0)
+                {
+                    r.Error = "The UMC clock counter did not advance (MEMCLK gated in all " + gated + " windows).";
+                    return r;
+                }
+
+                samples = got;
+                if (results.Length != got)
+                {
+                    double[] trimmed = new double[got];
+                    Array.Copy(counterMhz, trimmed, got);
+                    counterMhz = trimmed;
+                    results = new double[got];
                 }
 
                 // Highest sample: gating only loses counts
@@ -1418,6 +1444,53 @@ namespace ZenStates.Core.Hardware
                 if (started && !_cpu.IoWriteSmn(umcBase | UMC_PERFMON_CTL_CLK, ctl))
                     Debug.WriteLine("MeasureMemoryBclk: could not restore UMC::PerfMonCtlClk.");
             }
+        }
+
+        /// <summary>
+        /// Waits for durationMs while reading and writing a buffer larger than the caches, so that the memory controller sees
+        /// traffic and does not drop into power-down / self-refresh (which stops the UMC clock counter) during a sample.
+        /// </summary>
+        private static void KeepMemoryBusy(int durationMs)
+        {
+            byte[] buffer = null;
+            try
+            {
+                buffer = new byte[32 * 1024 * 1024];
+            }
+            catch (Exception)
+            {
+            }
+
+            if (buffer == null)
+            {
+                System.Threading.Thread.Sleep(durationMs);
+                return;
+            }
+
+            Stopwatch sw = Stopwatch.StartNew();
+            int index = 0;
+            uint sum = 0;
+            while (sw.ElapsedMilliseconds < durationMs)
+            {
+                // unchecked: the project may build with overflow checking, byte and uint arithmetic here wraps on purpose
+                unchecked
+                {
+                    // A cache line (64 bytes) per step, so nearly every access goes to DRAM
+                    for (int n = 0; n < 4096; n++)
+                    {
+                        byte value = (byte)(buffer[index] + 1);
+                        buffer[index] = value;
+                        sum += value;
+                        index += 4096 + 64;
+                        if (index >= buffer.Length)
+                            index -= buffer.Length;
+                    }
+                }
+            }
+
+            GC.KeepAlive(buffer);
+            if (sum == 0xFFFFFFFF)
+                Debug.WriteLine("");
         }
 
         /// <summary>The first UMC with a channel and a DIMM, as the debug report finds them; -1 when there is none.</summary>
