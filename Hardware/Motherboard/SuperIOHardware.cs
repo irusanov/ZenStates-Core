@@ -1339,6 +1339,7 @@ namespace ZenStates.Core.Hardware.Motherboard
 
                         case Model.X870_AORUS_ELITE_WIFI7: // ITE IT8696E
                         case Model.X870_AORUS_ELITE_WIFI7_ICE: // ITE IT8696E
+                        case Model.X870_AORUS_ELITE_X3D_ICE: // Mapped from a debug report (AMD Ryzen 7 9800X3D 8-Core Processor, BIOS F9e, 20261213-AMSAQ3 (1).txt)
                             v.Add(new Voltage("Vcore", 0));
                             v.Add(new Voltage("+3.3V", 1, 6.49F, 10));
                             v.Add(new Voltage("+12V", 2, 5, 1));
@@ -2904,6 +2905,7 @@ namespace ZenStates.Core.Hardware.Motherboard
                             break;
 
                         case Model.ROG_STRIX_X870E_E_GAMING_WIFI: // NCT6701D
+                        case Model.ROG_STRIX_X870E_A_GAMING_WIFI7: // Mapped from a debug report (AMD Ryzen 9 9950X3D 16-Core Processor, BIOS 1204, 20261210-NGGYKK.txt)
                             v.Add(new Voltage("Vcore", 0));
                             v.Add(new Voltage("+5V", 1, 4, 1));
                             v.Add(new Voltage("AVSB", 2, 34, 34));
@@ -2917,6 +2919,7 @@ namespace ZenStates.Core.Hardware.Motherboard
                             v.Add(new Voltage("VDDIO", 10, 1, 1));
 
                             t.Add(new Temperature("Motherboard", 2));
+                            t.Add(new Temperature("CPU", 21));
                             t.Add(new Temperature("CPU", 22));
 
                             fanControlNames = new string[] { "Chassis Fan #1", "CPU Fan", "Chassis Fan #2", "Chassis Fan #3", "Chassis Fan #4", "Chassis Fan #5", "AIO Pump" };
@@ -3014,8 +3017,8 @@ namespace ZenStates.Core.Hardware.Motherboard
                             c.Add(new Control("AIO Pump", 6));
 
                             break;
-
                         case Model.ROG_CROSSHAIR_X870E_APEX: // NCT6701D
+                        case Model.ROG_CROSSHAIR_X870E_HERO_BTF: // Mapped from a debug report (AMD Ryzen 9 9950X3D 16-Core Processor, BIOS 2604, 20261212-XHBMDE.txt)
                             {
                                 v.Add(new Voltage("Vcore", 0, 15, 136));
                                 v.Add(new Voltage("+5V", 1, 4, 1));
@@ -3168,7 +3171,7 @@ namespace ZenStates.Core.Hardware.Motherboard
 
                         case Model.ROG_STRIX_B850_A_GAMING_WIFI: // NCT6701D
                         case Model.TUF_GAMING_B850_BTF_WIFI_W: // NCT6701D
-                        case Model.TUF_GAMING_X870_PRO_WIFI7_W_NEO: // NCT6701D
+                        case Model.TUF_GAMING_X870_PRO_WIFI7_W: // NCT6701D
                             v.Add(new Voltage("Vcore", 0));
                             v.Add(new Voltage("+5V", 1, 4.02f, 1));
                             v.Add(new Voltage("AVSB", 2, 34, 34));
@@ -3190,7 +3193,7 @@ namespace ZenStates.Core.Hardware.Motherboard
                             t.Add(new Temperature("CPU Package", 26));
                             t.Add(new Temperature("CPU", 21));
 
-                            if (model == Model.TUF_GAMING_X870_PRO_WIFI7_W_NEO)
+                            if (model == Model.TUF_GAMING_X870_PRO_WIFI7_W)
                             {
                                 t.Add(new Temperature("Temperature #14", 27));
                                 t.Add(new Temperature("T_Sensor", 24));

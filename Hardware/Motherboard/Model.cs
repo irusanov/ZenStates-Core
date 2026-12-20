@@ -86,7 +86,8 @@ namespace ZenStates.Core.Hardware.Motherboard
         TUF_GAMING_B450_PLUS_II,
         TUF_GAMING_B850_BTF_WIFI_W,
         TUF_GAMING_B850M_PLUS_II,
-        TUF_GAMING_X870_PRO_WIFI7_W_NEO,
+        TUF_GAMING_X870_PRO_WIFI7_W,
+        ROG_STRIX_X870E_A_GAMING_WIFI7,
 
         //BIOSTAR
         B660GTN,
@@ -193,6 +194,7 @@ namespace ZenStates.Core.Hardware.Motherboard
         X870_AORUS_ELITE_WIFI7_ICE,
         X670_AORUS_ELITE_AX,
         B850M_FORCE, // There are several B850M FORCE models, will use a generic one for all of them
+        X870_AORUS_ELITE_X3D_ICE,
 
         // Framework
         FRANBMCP03, // Intel Core i5-1135G7

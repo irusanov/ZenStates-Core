@@ -116,12 +116,14 @@ namespace ZenStates.Core.Hardware.Motherboard
                     return Model.TUF_GAMING_B850_BTF_WIFI_W;
                 case var _ when name.Equals("TUF GAMING B850M-PLUS II", StringComparison.OrdinalIgnoreCase):
                     return Model.TUF_GAMING_B850M_PLUS_II;
-                case var _ when name.Equals("TUF GAMING X870-PRO WIFI7 W NEO", StringComparison.OrdinalIgnoreCase):
-                    return Model.TUF_GAMING_X870_PRO_WIFI7_W_NEO;
+                case var _ when name.StartsWith("TUF GAMING X870-PRO WIFI7", StringComparison.OrdinalIgnoreCase):
+                    return Model.TUF_GAMING_X870_PRO_WIFI7_W;
                 case var _ when name.Equals("X870 AORUS ELITE WIFI7", StringComparison.OrdinalIgnoreCase):
                     return Model.X870_AORUS_ELITE_WIFI7;
                 case var _ when name.Equals("X870 AORUS ELITE WIFI7 ICE", StringComparison.OrdinalIgnoreCase):
                     return Model.X870_AORUS_ELITE_WIFI7_ICE;
+                case var _ when name.Equals("X870 AORUS ELITE X3D ICE", StringComparison.OrdinalIgnoreCase):
+                    return Model.X870_AORUS_ELITE_X3D_ICE;
                 case var _ when name.Equals("AB350 Pro4", StringComparison.OrdinalIgnoreCase):
                     return Model.AB350_Pro4;
                 case var _ when name.Equals("AB350M Pro4", StringComparison.OrdinalIgnoreCase):
@@ -376,6 +378,8 @@ namespace ZenStates.Core.Hardware.Motherboard
                     return Model.ROG_STRIX_X870E_H_GAMING_WIFI7;
                 case var _ when name.Equals("ROG STRIX X870-F GAMING WIFI", StringComparison.OrdinalIgnoreCase):
                     return Model.ROG_STRIX_X870_F_GAMING_WIFI;
+                case var _ when name.StartsWith("ROG STRIX X870E-A GAMING WIFI7", StringComparison.OrdinalIgnoreCase):
+                    return Model.ROG_STRIX_X870E_A_GAMING_WIFI7;
                 case var _ when name.Equals("B660GTN", StringComparison.OrdinalIgnoreCase):
                     return Model.B660GTN;
                 case var _ when name.Equals("X670E VALKYRIE", StringComparison.OrdinalIgnoreCase):

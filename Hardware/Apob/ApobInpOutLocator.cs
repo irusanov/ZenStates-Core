@@ -6,7 +6,7 @@ namespace ZenStates.Core.Hardware.Apob
 {
     /// <summary>
     /// Locates the APOB through physical memory reads (the InpOut driver), the same way the AMDAPOB PawnIO module
-    /// does: the address recorded in the firmware image first, then the known addresses. Used when the module is not
+    /// does: the address recorded in the firmware image (the known addresses are not probed). Used when the module is not
     /// loaded, for example on a system with Secure Boot where the unsigned module cannot be loaded.
     /// </summary>
     internal static class ApobInpOutLocator
@@ -45,14 +45,15 @@ namespace ZenStates.Core.Hardware.Apob
         };
 
         // The known addresses of the module, in the order they are probed
-        private static readonly uint[] KnownAddresses =
-        {
-            0x0A200000, // AM4 and AM5 desktop firmware
-            0x09F00000, // Mobile and Phoenix firmware; openSIL Phoenix Mayan CRB
-            0x04000000, // openSIL Genoa Onyx CRB
-            0x76B00000, // openSIL Turin Purico CRB
-            0x75BA0000, // openSIL default (Kconfig.Plat)
-        };
+        // Not used
+        //private static readonly uint[] KnownAddresses =
+        //{
+        //    0x0A200000, // AM4 and AM5 desktop firmware
+        //    0x09F00000, // Mobile and Phoenix firmware; openSIL Phoenix Mayan CRB
+        //    0x04000000, // openSIL Genoa Onyx CRB
+        //    0x76B00000, // openSIL Turin Purico CRB
+        //    0x75BA0000, // openSIL default (Kconfig.Plat)
+        //};
 
         internal sealed class Result
         {
@@ -198,14 +199,15 @@ namespace ZenStates.Core.Hardware.Apob
                 }
             }
 
-            foreach (uint address in KnownAddresses)
-            {
-                if (Probe(read, address, topMem, result, trace))
-                {
-                    result.Source = SOURCE_KNOWN_ADDRESS;
-                    return result;
-                }
-            }
+            Log(trace, "known addresses are not probed");
+            //foreach (uint address in KnownAddresses)
+            //{
+            //    if (Probe(read, address, topMem, result, trace))
+            //    {
+            //        result.Source = SOURCE_KNOWN_ADDRESS;
+            //        return result;
+            //    }
+            //}
 
             Log(trace, "not found");
             return null;

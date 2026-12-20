@@ -165,6 +165,18 @@ namespace ZenStates.Core
             public uint[] coreFuseValues;
             /// <summary>Why a fuse reading was not used (it disagreed with CPUID or could not be read); null when all was used.</summary>
             public string fuseNote;
+            /// <summary>
+            /// CCDs the CCD fuses leave enabled, by physical index, whatever was disabled in firmware for this boot (a CCD
+            /// turned off with the downcore option is still in it). 0 when not read.
+            /// </summary>
+            public uint ccdFusedMap;
+            /// <summary>
+            /// Core slots fused off in each CCD, indexed by physical CCD, one bit per slot, from the core fuses alone. Unlike
+            /// <see cref="coreDisableMap"/> it is kept when cores were disabled in firmware, so cores that exist but are
+            /// off for this boot can be told apart from missing ones. Null when not read; a CCD not in
+            /// <see cref="ccdFusedMap"/> has all its bits set.
+            /// </summary>
+            public uint[] coreFusedOffMap;
         }
 
         public struct CPUInfo
@@ -594,6 +606,11 @@ namespace ZenStates.Core
             topology.ccdsDown = ccdsDown;
 
             uint enabled = Utils.CountSetBits(ccdEnableMap);
+
+            // CCDs disabled in firmware are still in the fuses, so there can be more than CPUID reports, never fewer
+            if (enabled != 0 && enabled >= ccdsFromCcx)
+                topology.ccdFusedMap = ccdEnableMap;
+
             if (enabled == 0 || (topology.ccxs > 0 && enabled != ccdsFromCcx))
             {
                 string note = $"CCD fuses (0x{ccdsPresent:X8}, 0x{ccdsDown:X8}) give {enabled} CCD(s), CPUID {ccdsFromCcx}; CPUID is used";
@@ -608,38 +625,58 @@ namespace ZenStates.Core
         }
 
         /// <summary>
-        /// The disabled cores of each CCD (or die), one bit per core slot, in logical CCD order. The map is dropped when
-        /// the cores it leaves enabled don't add up to the cores CPUID reports.
+        /// Reads the core fuse of each CCD (or die) once, for the CCDs enabled now and the ones in the CCD fuses, and builds
+        /// two maps of them, one bit per core slot:
+        /// <see cref="CpuTopology.coreDisableMap"/>, the enabled CCDs in logical order, dropped when the cores it leaves
+        /// enabled don't add up to the cores CPUID reports; and <see cref="CpuTopology.coreFusedOffMap"/>, every CCD in the
+        /// fuses by physical index, which is kept when cores or CCDs were disabled in firmware for this boot and dropped
+        /// only when it leaves fewer cores than CPUID reports.
         /// </summary>
         private void ReadCoreFusesNoLock(TopologyFuses fuses, ref CpuTopology topology)
         {
             uint ccds = topology.ccds > 0 ? topology.ccds : 1;
             uint slots = fuses.CcxPerCcd * fuses.CoreSlotsPerCcx;
-            uint[] map = new uint[ccds];
-            uint enabledCores = 0;
+            uint slotMask = slots >= 32 ? 0xFFFFFFFF : (1u << (int)slots) - 1;
             uint enableMap = topology.ccdEnableMap != 0 ? topology.ccdEnableMap : 1;
-            uint[] values = new uint[ccds];
+            uint fusedMap = topology.ccdFusedMap != 0 ? topology.ccdFusedMap : enableMap;
+
+            // One read per CCD, by physical index; 0xFFFFFFFF when it failed.
+            // Zen / Zen+ multi-die parts: only the fuse of the first die is reachable here; the dies match
+            uint readMap = enableMap | fusedMap;
+            uint[] fuseValues = new uint[32];
+            for (int physical = 0; physical < 32; physical++)
+            {
+                if ((readMap & (1u << physical)) == 0)
+                    continue;
+
+                uint value = 0;
+                uint address = fuses.CoreFuse + fuses.CoreFuseCcdStride * (uint)physical;
+                fuseValues[physical] = ReadDwordExNoLock(address, ref value) ? value : 0xFFFFFFFF;
+            }
 
             topology.coreFuseAddress = fuses.CoreFuse;
             topology.coreFuseShift = fuses.CoreFuseShift;
-            topology.coreFuseValues = values;
+            topology.coreFuseValues = new uint[ccds];
 
+            // The enabled CCDs, in logical order
+            uint[] map = new uint[ccds];
+            uint enabledCores = 0;
+            bool mapRead = true;
             int logical = 0;
             for (int physical = 0; physical < 32 && logical < ccds; physical++)
             {
                 if ((enableMap & (1u << physical)) == 0)
                     continue;
 
-                // Zen / Zen+ multi-die parts: only the fuse of the first die is reachable here; the dies match
-                uint address = fuses.CoreFuse + fuses.CoreFuseCcdStride * (uint)physical;
-                uint value = 0;
-                bool read = ReadDwordExNoLock(address, ref value);
-                values[logical] = read ? value : 0xFFFFFFFF;
-                if (!read || value == 0xFFFFFFFF)
+                uint value = fuseValues[physical];
+                topology.coreFuseValues[logical] = value;
+                if (value == 0xFFFFFFFF)
                 {
+                    uint address = fuses.CoreFuse + fuses.CoreFuseCcdStride * (uint)physical;
                     Debug.WriteLine($"Could not read core fuse for CCD{physical}!");
                     AddFuseNote(ref topology, string.Format("Core fuse 0x{0:X8} of CCD{1} could not be read; no core map", address, physical));
-                    return;
+                    mapRead = false;
+                    break;
                 }
 
                 map[logical] = CoreDisableMask(fuses, value);
@@ -647,21 +684,61 @@ namespace ZenStates.Core
                 logical++;
             }
 
-            if (enabledCores != topology.cores)
+            if (mapRead)
             {
-                string note = $"Core fuses give {enabledCores} core(s), CPUID {topology.cores}; the core map is not used";
-                Debug.WriteLine(note);
-                AddFuseNote(ref topology, note);
+                if (enabledCores != topology.cores)
+                {
+                    string note = $"Core fuses give {enabledCores} core(s), CPUID {topology.cores}; the core map is not used";
+                    Debug.WriteLine(note);
+                    AddFuseNote(ref topology, note);
+                }
+                else
+                {
+                    topology.coreDisableMap = map;
+
+                    if (topology.ccxs == 0)
+                    {
+                        // No CPUID enumeration: cores per CCX from the first CCD's fuse
+                        topology.coresPerCcx = (slots - Utils.CountSetBits(map[0])) / fuses.CcxPerCcd;
+                    }
+                }
+            }
+
+            // Every CCD in the fuses, by physical index, including the ones disabled for this boot
+            int length = 0;
+            for (uint rest = fusedMap; rest != 0; rest >>= 1)
+                length++;
+
+            uint[] fusedOff = new uint[length];
+            uint fusedCores = 0;
+            for (int physical = 0; physical < length; physical++)
+            {
+                if ((fusedMap & (1u << physical)) == 0)
+                {
+                    fusedOff[physical] = slotMask;
+                    continue;
+                }
+
+                uint value = fuseValues[physical];
+                if (value == 0xFFFFFFFF)
+                {
+                    // A CCD enabled now was noted above
+                    if ((enableMap & (1u << physical)) == 0)
+                        AddFuseNote(ref topology, $"Core fuse of CCD{physical} could not be read; no fused core map");
+                    return;
+                }
+
+                fusedOff[physical] = CoreDisableMask(fuses, value);
+                fusedCores += slots - Utils.CountSetBits(fusedOff[physical]);
+            }
+
+            if (fusedCores < topology.cores)
+            {
+                AddFuseNote(ref topology, $"Core fuses give {fusedCores} core(s) on the fused CCDs, CPUID {topology.cores}; no fused core map");
                 return;
             }
 
-            topology.coreDisableMap = map;
-
-            if (topology.ccxs == 0)
-            {
-                // No CPUID enumeration: cores per CCX from the first CCD's fuse
-                topology.coresPerCcx = (slots - Utils.CountSetBits(map[0])) / fuses.CcxPerCcd;
-            }
+            topology.coreFusedOffMap = fusedOff;
         }
 
         public Cpu(CoreOptions options = null)
@@ -848,6 +925,8 @@ namespace ZenStates.Core
             }
 
             ReportProgress(CoreInitStage.Apob);
+            // The APOB is a Zen (PSP) structure. Before family 17h there is none
+            if (info.family >= Family.FAMILY_17H)
             try
             {
                 // TOP_MEM limits the InpOut lookup to DRAM; the PawnIO module reads it itself
@@ -909,6 +988,7 @@ namespace ZenStates.Core
             try
             {
                 powerTable = new PowerTable(_pawnRyzenSmu, info.codeName);
+                ReadSmuVddg();
                 systemInfo?.AddHardware(new Svi3Hardware(powerTable));
             }
             catch (Exception ex)
@@ -1865,6 +1945,48 @@ namespace ZenStates.Core
         }
         public bool GetLN2Mode() => new GetLN2Mode(smu).Execute().args[0] == 1;
 
+        public struct VddgVoltages
+        {
+            public float Ccd;
+            public float Iod;
+            /// <summary>The SMU response the two voltages come from.</summary>
+            public uint Raw;
+        }
+
+        /// <summary>The VDDG voltages in volts the SMU reports for a physical CCD, or null when they can't be read.</summary>
+        public VddgVoltages? GetVddgVoltages(uint physicalCcd)
+        {
+            if (!HasZen4Or5DesktopSmu())
+                return null;
+
+            CmdResult result = new GetVddgVoltage(smu).Execute(physicalCcd);
+            if (!result.Success || result.args[0] == 0)
+                return null;
+
+            VddgVoltages voltages = new VddgVoltages();
+            voltages.Ccd = (result.args[0] & 0xFFFF) / 1000.0f;
+            voltages.Iod = (result.args[0] >> 16) / 1000.0f;
+            voltages.Raw = result.args[0];
+            return voltages;
+        }
+
+        // Fills the VDDG voltages of the power table from the SMU where the PM table has none.
+        // One value pair is shown, so it is read for the first enabled CCD.
+        private void ReadSmuVddg()
+        {
+            if (powerTable == null || !powerTable.NeedsSmuVddg)
+                return;
+
+            uint ccd = 0;
+            uint enableMap = info.topology.ccdEnableMap;
+            while (ccd < 31 && enableMap != 0 && (enableMap & (1u << (int)ccd)) == 0)
+                ccd++;
+
+            VddgVoltages? voltages = GetVddgVoltages(ccd);
+            if (voltages != null)
+                powerTable.SetSmuVddg(voltages.Value.Ccd, voltages.Value.Iod);
+        }
+
         public bool? IsExpoProfileActive()
         {
             var cmd = new GetEXPOProfileActive(smu);
@@ -2001,6 +2123,7 @@ namespace ZenStates.Core
                 return SMU.Status.FAILED;
 
             SMU.Status status = powerTable.Refresh();
+            ReadSmuVddg();
 
             if (smu != null && smu.TableVersion == 0 && _pawnRyzenSmu != null)
                 smu.TableVersion = _pawnRyzenSmu.PmTableVersion;

@@ -130,6 +130,8 @@
 
         public uint SMU_MSG_GetPboFusedVrmSocTdcCurrent { get; set; } = 0x0;
 
+        public uint SMU_MSG_GetPboFusedEdcCurrent { get; set; } = 0x0;
+
         public uint SMU_MSG_GetTableVersion { get; set; } = 0x0;
 
         public uint SMU_MSG_GetBiosIfVersion { get; set; } = 0x3;
@@ -141,6 +143,15 @@
         public uint SMU_MSG_GetFastestCoreofSocket { get; set; } = 0x0;
 
         public uint SMU_MSG_GetLN2Mode { get; set; } = 0x0;
+
+        // Arg 0: physical CCD index. Response: VDDG CCD (low 16 bits) and VDDG IOD (high 16 bits), in mV
+        public uint SMU_MSG_GetVddgVoltage { get; set; } = 0x0;
+
+        // Response: LCLK minimum (low 16 bits) and maximum (high 16 bits), in MHz
+        public uint SMU_MSG_GetLclkLimits { get; set; } = 0x0;
+
+        // Response: fused temperature limit in degrees Celsius
+        public uint SMU_MSG_GetFusedTempLimit { get; set; } = 0x0;
 
         public uint SMU_MSG_IsOverclockable { get; set; } = 0x0;
 
