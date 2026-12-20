@@ -1956,9 +1956,6 @@ namespace ZenStates.Core
         /// <summary>The VDDG voltages in volts the SMU reports for a physical CCD, or null when they can't be read.</summary>
         public VddgVoltages? GetVddgVoltages(uint physicalCcd)
         {
-            if (!HasZen4Or5DesktopSmu())
-                return null;
-
             CmdResult result = new GetVddgVoltage(smu).Execute(physicalCcd);
             if (!result.Success || result.args[0] == 0)
                 return null;
@@ -2184,6 +2181,7 @@ namespace ZenStates.Core
             public int ApuSlowLimit;
             public int VrmVddTdcCurrent;
             public int VrmSocTdcCurrent;
+            public int EdcCurrent;
         }
 
         public PboFusedLimits? GetPboFusedLimits()
