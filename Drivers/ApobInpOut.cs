@@ -13,8 +13,8 @@ namespace ZenStates.Core.Drivers
         private readonly ulong _topMemMsr;
 
         /// <param name="topMemMsr">
-        /// The TOP_MEM MSR (0xC001001A), which limits the probes to DRAM. 0 when it could not be read: TOP_MEM is
-        /// then taken from the data fabric, or a fixed limit is used.
+        /// The TOP_MEM MSR (0xC001001A), which limits the probes to DRAM. 0 when it could not be read: a fixed
+        /// limit is then used.
         /// </param>
         public ApobInpOut(ulong topMemMsr = 0)
         {
@@ -38,14 +38,9 @@ namespace ZenStates.Core.Drivers
                 return null;
             }
 
-            // TOP_MEM from the MSR, else from the data fabric (through ECAM), else the locator's fallback
+            // TOP_MEM from the MSR, else the locator's fallback. It is deliberately not read from the data fabric anymore,
+            // since that seems to cause BSOD on some systems
             ulong topMem = ApobInpOutLocator.TopMemFromMsr(_topMemMsr);
-            if (topMem == 0)
-            {
-                Trace.Add("TOP_MEM MSR not readable, trying the data fabric");
-                byte[] mcfg = OHWM.FirmwareTable.GetTable(OHWM.FirmwareTable.Provider.ACPI, "MCFG");
-                topMem = ApobInpOutLocator.TopMemFromDataFabric(ReadPhysicalDword, mcfg, Trace);
-            }
 
             ApobInpOutLocator.Result result = ApobInpOutLocator.Locate(ReadPhysicalDword, topMem, Trace);
             if (result == null)
