@@ -805,6 +805,8 @@ namespace ZenStates.Core.Hardware
 
             sb.AppendLine();
             sb.AppendLine("-- Memory side: UMC clock counter against the ACPI timer (the counter is started through InpOut)");
+            if (!_cpu.Options.MeasureMemoryBclk)
+                sb.AppendLine("-- Memory BCLK measurement is turned off (Options > Driver); the counter is not started through InpOut, only one that is already running can be read.");
 
             try
             {
@@ -999,7 +1001,7 @@ namespace ZenStates.Core.Hardware
         /// <summary>Measures again on the background thread now, e.g. after <see cref="SetBclk"/>.</summary>
         public void MeasureInBackground()
         {
-            if (!_mmio.IsAvailable || _closed)
+            if (!_cpu.Options.MeasureMemoryBclk || !_mmio.IsAvailable || _closed)
                 return;
 
             System.Threading.Thread running = _memoryBclkThread;
@@ -1108,7 +1110,7 @@ namespace ZenStates.Core.Hardware
         public double? RefreshMemoryBclk(int durationMs = 200, int samples = 5, bool keepOnFailure = false,
             Action<string> progress = null)
         {
-            if (!_mmio.IsAvailable || _closed)
+            if (!_cpu.Options.MeasureMemoryBclk || !_mmio.IsAvailable || _closed)
                 return null;
 
             double? bclk = null;

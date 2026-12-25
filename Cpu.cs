@@ -1806,7 +1806,7 @@ namespace ZenStates.Core
         /// Writes an SMN register through InpOut: the SMN index / data pair of D0F0 (0x60 / 0x64) in the memory-mapped
         /// PCI configuration space (ECAM, base from the ACPI MCFG table). The legacy 0xCF8 / 0xCFC ports do not work
         /// through InpOut. For registers the PawnIO modules do not allow writing. Takes the PCI bus lock and puts the
-        /// SMN index back. False when InpOut is not loaded, there is no ECAM range, D0F0 is not an AMD device or the
+        /// SMN index back. False when <see cref="CoreOptions.MeasureMemoryBclk"/> is off, InpOut is not loaded, there is no ECAM range, D0F0 is not an AMD device or the
         /// lock timed out.
         /// </summary>
         public bool IoWriteSmn(uint address, uint value) => TryIoWriteSmn(address, value, out _);
@@ -1856,6 +1856,12 @@ namespace ZenStates.Core
         private bool IoSmnAccess(uint address, bool write, uint value, ref uint read, out string error)
         {
             error = null;
+
+            if (!Options.MeasureMemoryBclk)
+            {
+                error = "direct PCI configuration space access is disabled (CoreOptions.MeasureMemoryBclk is off)";
+                return false;
+            }
 
             if (io == null || !io.IsInpOutDriverOpen())
             {

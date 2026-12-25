@@ -51,9 +51,15 @@ namespace ZenStates.Core
         /// <summary>
         /// Measure the reference clock of the memory side on a background thread after start
         /// (<see cref="Hardware.Bclk.RefreshMemoryBclk"/>), so MEMCLK, UCLK, FCLK and the timings in ns follow the real clock.
-        /// On by default; needs InpOut. When off, or until the measurement is done, the PLL register is used.
+        /// Off by default; needs InpOut. When off, or until the measurement is done, the PLL register is used.
+        /// <para>
+        /// This switch also controls every access to the PCI configuration space (ECAM / MCFG range) through InpOut
+        /// (<see cref="Cpu.IoWriteSmn"/>, <see cref="Cpu.IoReadSmn"/>): the measurement starts the UMC clock counter that way,
+        /// and with Secure PCI enabled Windows can stop with SECURE_PCI_CONFIG_SPACE_ACCESS_VIOLATION (0x1EA) when that range
+        /// is mapped directly. With it off those calls fail without touching the range.
+        /// </para>
         /// </summary>
-        public bool MeasureMemoryBclk { get; set; } = true;
+        public bool MeasureMemoryBclk { get; set; } = false;
 
         /// <summary>
         /// How often the memory side reference clock is measured again after start, in ms, as some boards let tools change
